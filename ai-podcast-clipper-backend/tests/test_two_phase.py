@@ -106,6 +106,7 @@ class World:
 
     def __init__(self, tmp_path, monkeypatch, first=None, second=None, polls=3):
         self.tmp, self.events, self.spawns, self.uploads, self.removed = tmp_path, [], [], [], []
+        self.batches: list[list[str]] = []          # remote paths per upload_batch call
         self.files: dict[str, bytes] = {}
         self.outcomes = {"transcribe_and_rank": first if first is not None else self.phase_one,
                          "render_clips": second if second is not None else self.phase_two}
@@ -196,6 +197,14 @@ class World:
             progress(advance=pathlib.Path(local).stat().st_size)
 
         monkeypatch.setattr(transfer, "upload_with_progress", upload)
+
+        def upload_batch(volume, files, progress):
+            # One batch on Modal; here each file goes through the (patchable) single upload.
+            world.batches.append([remote for _, remote in files])
+            for local, remote in files:
+                transfer.upload_with_progress(volume, local, remote, progress)
+
+        monkeypatch.setattr(transfer, "upload_batch", upload_batch)
 
         def upload_input(job, volume, update_status=True, video=None):
             video = video or job.dir / "input.mp4"
@@ -325,6 +334,39 @@ def test_planned_clips_are_in_job_json_before_the_footage_is_cut(tmp_path, monke
     events = world.events
     assert events.index("planned clip_0.mp4,clip_1.mp4") < events.index("cut input.mp4")
     assert read(job_dir)["plannedClips"] is None
+
+
+def test_the_end_cards_go_up_in_the_same_batch_as_the_footage(tmp_path, monkeypatch):
+    """With the card on, the clips' cards are drawn before the cut and sent with the footage
+    in one batch (not a batch of their own before rendering)."""
+    import endcard
+    import settings
+
+    monkeypatch.setattr(settings, "END_CARD", True)
+    monkeypatch.setattr(endcard, "fetch_thumbnail", lambda *a, **k: None)
+    job_dir = make_job(tmp_path, meta={"title": "Episode", "channel": "Show", "duration": 3600})
+    world = World(tmp_path, monkeypatch)
+    assert pipeline.run_job(job_dir, 5, keep_remote=False) == 0
+    footage_and_cards = [f"/{JOB_ID}/footage/clip_0.mp4", f"/{JOB_ID}/footage/clip_1.mp4",
+                         f"/{JOB_ID}/cards/clip_0.png", f"/{JOB_ID}/cards/clip_1.png"]
+    assert world.batches == [footage_and_cards]
+    data = read(job_dir)
+    assert data["status"] == "done" and "endCards" in data["timings"] and "clipUpload" in data["timings"]
+    assert not (youtube.download_folder(jobstore.Job(job_dir)) / "cards").exists()      # temp cards removed
+
+
+def test_the_whole_video_fallback_takes_the_end_cards_with_it(tmp_path, monkeypatch):
+    import endcard
+    import settings
+
+    monkeypatch.setattr(settings, "END_CARD", True)
+    monkeypatch.setattr(endcard, "fetch_thumbnail", lambda *a, **k: None)
+    job_dir = make_job(tmp_path, meta={"title": "Episode", "channel": "Show", "duration": 3600})
+    world = World(tmp_path, monkeypatch)
+    monkeypatch.setattr(phases.cutter, "make_footage",
+                        lambda *a, **k: (_ for _ in ()).throw(cutter.Unsupported("hevc")))
+    assert pipeline.run_job(job_dir, 5, keep_remote=False) == 0
+    assert world.batches == [[f"/{JOB_ID}/input.mp4", f"/{JOB_ID}/cards/clip_0.png", f"/{JOB_ID}/cards/clip_1.png"]]
 
 
 def test_uploaded_mp4_copies_its_audio_and_cuts_its_own_file(tmp_path, monkeypatch):
@@ -942,16 +984,61 @@ def test_try_again_after_a_failed_save_keeps_how_the_video_was_sent(tmp_path, mo
     assert data.get("pendingSave") is None and data.get("failedStage") is None
 
 
-def test_one_progress_bar_spans_several_files(tmp_path):
+def test_one_progress_bar_spans_several_files_in_one_batch(tmp_path):
     job = jobstore.Job(make_job(tmp_path))
     total = transfer.UploadProgress(job, 300, every_s=0, stage="clips")
-    a, b = transfer.FileProgress(total), transfer.FileProgress(total)
-    a(advance=100)
-    a(reset=True)                       # Modal starts that file over: only its bytes are taken back
-    a(advance=100)
-    b(advance=150)
+    progress = transfer.BatchProgress(total)
+    a = progress(name="/j/footage/clip_0.mp4", size=150)        # Modal announces each file
+    b = progress(name="/j/footage/clip_1.mp4", size=150)
+    assert a != b
+    progress(task_id=a, advance=100)
+    progress(a, reset=True)              # Modal starts that file over: only its bytes are taken back
+    progress(task_id=a, advance=100)
+    progress(task_id=b, advance=180)
+    progress(task_id=b, advance=-30)     # a retried piece takes its bytes back
+    progress(task_id=b, complete=True)
+    progress(complete=True)
     assert total.sent == 250 and read(job.dir)["progress"]["stage"] == "clips"
     assert read(job.dir)["progress"]["fraction"] == pytest.approx(250 / 300, abs=0.001)
+
+
+def test_several_files_go_up_in_one_batch(tmp_path, monkeypatch):
+    """One Modal batch (one commit) for all files: one batch per file cost ~5 s each."""
+    job = jobstore.Job(make_job(tmp_path))
+    files = []
+    for name in ("clip_0.mp4", "clip_1.mp4", "clip_0.png"):
+        (tmp_path / name).write_bytes(b"x" * 10)
+        files.append((tmp_path / name, f"/{job.id}/{name}"))
+    calls = []
+    monkeypatch.setattr(transfer, "upload_batch", lambda volume, batch, progress: calls.append(
+        [remote for _, remote in batch]))
+    monkeypatch.setattr(transfer, "upload_with_progress", lambda *a: calls.append("single"))
+    transfer.upload_files(job, "volume", files, "clips", "the clip footage")
+    assert calls == [[remote for _, remote in files]]
+    transfer.upload_files(job, "volume", files[:1], "audio", "the audio")
+    assert calls[-1] == "single"
+
+
+def test_a_batch_puts_every_file_then_commits_once(tmp_path, monkeypatch):
+    put, entered = [], []
+
+    class Batch:
+        def __enter__(self):
+            entered.append(1)
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def put_file(self, local, remote):
+            put.append(remote)
+
+    monkeypatch.setattr(transfer, "limit_upload_piece_time", lambda seconds: True)
+    monkeypatch.setattr(transfer, "upload_context", lambda volume, progress: Batch())
+    job = jobstore.Job(make_job(tmp_path))
+    progress = transfer.BatchProgress(transfer.UploadProgress(job, 10))
+    transfer.upload_batch("volume", [(tmp_path / "a", "/j/a"), (tmp_path / "b", "/j/b")], progress)
+    assert put == ["/j/a", "/j/b"] and entered == [1]
 
 
 def test_two_calls_cost_exactly_their_sum():

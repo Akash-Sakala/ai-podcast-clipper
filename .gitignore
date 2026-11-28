@@ -58,10 +58,11 @@ desktop.ini
 .idea/
 .vscode/
 
-# Claude Code: local settings and the private handoff notes (CLAUDE.md, with an identical AGENTS.md)
+# Claude Code: local settings and the private handoff notes (CLAUDE.md, an identical AGENTS.md, and their batch history)
 .claude/settings.local.json
 CLAUDE.md
 AGENTS.md
+CLAUDE-history.md
 
 # Demo video: source assets and /brag output (local only)
 demo-assets/

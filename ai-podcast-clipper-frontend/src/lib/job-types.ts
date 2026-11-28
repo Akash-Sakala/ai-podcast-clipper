@@ -126,6 +126,7 @@ export type RunRecord = {
       | "downloadWait"
       | "cut"
       | "clipUpload"
+      | "endCards"
       | "save"
       | "gpu_transcribe"
       | "gpu_select"

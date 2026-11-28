@@ -122,21 +122,31 @@ class UploadProgress:
             self.report(force=True)
 
 
-class FileProgress:
-    """One file's share of an UploadProgress that spans several files uploaded one after
-    another: Modal's `reset=True` (start this file over) takes back only this file's bytes."""
+class BatchProgress:
+    """Several files' shares of one UploadProgress, for files uploaded together in one Modal
+    batch. Modal announces each file (`name=`, `size=`) and gets a task id back, then reports
+    per task id (as `task_id=` or the first argument): `advance` bytes (negative when a piece
+    is retried) or `reset=True` (start that file over, which takes back only its own bytes)."""
 
     def __init__(self, total: UploadProgress):
-        self.total, self.sent = total, 0
+        self.total = total
+        self.sent: dict[str, int] = {}
 
     def __call__(self, *args, **kwargs):
+        task = kwargs.get("task_id", args[0] if args else None)
         advance = kwargs.get("advance")
+        if task is None and "name" in kwargs and advance is None and not kwargs.get("reset"):
+            task = f"file-{len(self.sent) + 1}"
+            self.sent[task] = 0
+            return task
+        key = task if task in self.sent else "-"
+        done = self.sent.setdefault(key, 0)
         if kwargs.get("reset"):
-            if self.sent:
-                self.total(advance=-self.sent)
-            self.sent = 0
+            if done:
+                self.total(advance=-done)
+            self.sent[key] = 0
         elif isinstance(advance, (int, float)) and advance:
-            self.sent = max(0, self.sent + int(advance))
+            self.sent[key] = max(0, done + int(advance))
             self.total(advance=advance)
         return None
 
@@ -197,14 +207,18 @@ def upload_context(volume, progress: UploadProgress):
         return None
 
 
-def upload_with_progress(volume, local: pathlib.Path, remote: str, progress) -> None:
-    """Upload one file with live progress, a time limit per piece and a stall watcher.
+def upload_batch(volume, files: list[tuple[pathlib.Path, str]], progress) -> None:
+    """Upload files (local path, remote path) in ONE Modal batch with live progress, a time
+    limit per piece and a stall watcher: their pieces go up together (UPLOAD_PIECES_AT_ONCE)
+    and the volume is committed once. One batch per file instead cost about 5 s per file on
+    Akash's uplink (2026-11-28: 5 card images 26.6 s, 5 footage pieces 25.3 s).
     Falls back to the plain `batch_upload` when Modal's internals don't fit."""
     limit_upload_piece_time(UPLOAD_PIECE_TIMEOUT_S)
     batch = upload_context(volume, progress)
     if batch is None:
         with volume.batch_upload(force=True) as plain:
-            plain.put_file(str(local), remote)
+            for local, remote in files:
+                plain.put_file(str(local), remote)
         return
     done = threading.Event()
 
@@ -215,9 +229,15 @@ def upload_with_progress(volume, local: pathlib.Path, remote: str, progress) -> 
     threading.Thread(target=watch, daemon=True).start()
     try:
         with batch:
-            batch.put_file(str(local), remote)
+            for local, remote in files:
+                batch.put_file(str(local), remote)
     finally:
         done.set()
+
+
+def upload_with_progress(volume, local: pathlib.Path, remote: str, progress) -> None:
+    """Upload one file (upload_batch with one file)."""
+    upload_batch(volume, [(local, remote)], progress)
 
 
 def upload_input(job: Job, volume, update_status: bool = True, video: pathlib.Path | None = None) -> None:
@@ -235,15 +255,18 @@ def upload_input(job: Job, volume, update_status: bool = True, video: pathlib.Pa
 
 def upload_files(job: Job, volume, files: list[tuple[pathlib.Path, str]], stage: str, what: str,
                  extra: Callable[[], dict] | None = None) -> None:
-    """Upload files (local path, remote path) one after another with one progress bar over
-    all of them, shown as `stage` in job.json. extra() adds fields to every progress report."""
+    """Upload files (local path, remote path) together in one batch (upload_batch) with one
+    progress bar over all of them, shown as `stage` in job.json. extra() adds fields to every
+    progress report."""
     total = sum(local.stat().st_size for local, _ in files)
     progress = UploadProgress(job, total, stage=stage, extra=extra)
     set_progress(job, stage, fraction=0.0, **progress.extra_fields())
-    log(f"Uploading {what} ({total / 1024 / 1024:.1f} MB) to volume {JOBS_VOLUME}")
+    log(f"Uploading {what} ({len(files)} file(s), {total / 1024 / 1024:.1f} MB) to volume {JOBS_VOLUME}")
     start = time.time()
-    for local, remote in files:
-        upload_with_progress(volume, local, remote, FileProgress(progress))
+    if len(files) == 1:
+        upload_with_progress(volume, files[0][0], files[0][1], BatchProgress(progress))
+    else:
+        upload_batch(volume, files, BatchProgress(progress))
     took = time.time() - start
     log(f"Uploaded {what} in {took:.0f}s ({total * 8 / 1e6 / max(took, 0.001):.1f} Mbps)")
 
