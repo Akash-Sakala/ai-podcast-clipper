@@ -331,7 +331,8 @@ class RenderWorker:
             card = JOBS_PATH / job_id / "cards" / f"clip_{index}.png"     # endcard.py, uploaded by the laptop
             result = render.render_clip(self.models, JOBS_PATH / job_id / source, float(moment["start"]),
                                         float(moment["end"]), words, out_path, work_dir, self.encoder, progress,
-                                        target_us=target_us, card=card if card.is_file() else None)
+                                        target_us=target_us, card=card if card.is_file() else None,
+                                        headline=moment.get("headline"))
             print(f"Clip {index}: {result['timings']} ({result['frames']} frames, {result['tracks']} face "
                   f"tracks, {result['encoder']}, crop switches {result['switches']}, camera {result.get('camera')})")
             out = {"index": index, "name": name, "timings": result["timings"], "encoder": result["encoder"],

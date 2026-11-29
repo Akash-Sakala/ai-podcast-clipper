@@ -1281,6 +1281,7 @@ def select_moments(words: list[dict], max_clips: int, client, model: str, contex
 POST_TITLE_MAX = 100          # YouTube's title limit
 POST_CAPTION_MAX = 300        # one to three short sentences
 POST_HASHTAGS_MIN, POST_HASHTAGS_MAX = 3, 5
+POST_HEADLINE_MAX = 40        # the on-screen hook: two lines of Anton at most (render.HEADLINE_*)
 POST_CLIP_CHARS = 2500        # transcript sent per clip (about 2 minutes of speech)
 POST_TEXT_TIME_LIMIT_S = _env_float("POST_TEXT_TIME_LIMIT_SECONDS", 60.0)
 _NOT_HASHTAG = re.compile(r"[^0-9A-Za-z_]")
@@ -1296,6 +1297,7 @@ def _post_schema():
         title: str
         caption: str
         hashtags: list[str]
+        headline: str
 
     return PostText
 
@@ -1321,10 +1323,24 @@ def _cut_at_sentence(text: str, limit: int) -> str:
     return head[:ends[-1]] if ends and ends[-1] >= limit // 3 else _cut_at_word(text, limit)
 
 
+def clean_headline(value) -> str:
+    """The on-screen hook: one line of at most POST_HEADLINE_MAX characters, cut at a word,
+    without wrapping quotes, hashtags, a final full stop or symbols the caption font has no
+    glyph for (emojis and the like)."""
+    import unicodedata
+
+    text = "".join(ch for ch in _one_line(value) if unicodedata.category(ch) not in ("So", "Sk", "Cs", "Co", "Cn"))
+    text = re.sub(r"(?:^|\s)#\w+", " ", text)
+    text = _cut_at_word(" ".join(text.split()).strip(_QUOTES).strip(), POST_HEADLINE_MAX)
+    text = text.rstrip(" .").strip(_QUOTES).strip()
+    return text if len(text.replace(" ", "")) >= 3 else ""
+
+
 def clean_post(raw: dict) -> dict | None:
     """Gemini's post text checked in code: a one-line title of at most POST_TITLE_MAX
     characters without wrapping quotes, a caption without hashtags of at most
-    POST_CAPTION_MAX, and up to POST_HASHTAGS_MAX distinct one-word hashtags with a #."""
+    POST_CAPTION_MAX, up to POST_HASHTAGS_MAX distinct one-word hashtags with a #, and the
+    on-screen hook headline (clean_headline; left out when empty)."""
     title = _cut_at_word(_one_line(raw.get("title")).strip(_QUOTES).strip(), POST_TITLE_MAX)
     caption = _TRAILING_HASHTAGS.sub("", _one_line(raw.get("caption"))).strip()
     caption = _cut_at_sentence(caption, POST_CAPTION_MAX)
@@ -1341,7 +1357,11 @@ def clean_post(raw: dict) -> dict | None:
         tags.append("#" + tag)
     if not title and not caption:
         return None
-    return {"title": title, "caption": caption, "hashtags": tags[:POST_HASHTAGS_MAX]}
+    post = {"title": title, "caption": caption, "hashtags": tags[:POST_HASHTAGS_MAX]}
+    headline = clean_headline(raw.get("headline"))
+    if headline:
+        post["headline"] = headline
+    return post
 
 
 def post_text_listing(chosen: list[dict], lines: list[dict]) -> str:
@@ -1356,7 +1376,8 @@ def post_text_listing(chosen: list[dict], lines: list[dict]) -> str:
 def write_post_text(chosen: list[dict], words: list[dict], client, model: str, context: dict | None = None,
                     generate=_generate_json, report: dict | None = None, log=print) -> int:
     """ONE call after ranking: a Shorts title, a caption (the Reel caption and the
-    Short's description) and a few hashtags for every chosen clip, set as m["post"]
+    Short's description), a few hashtags and the on-screen hook headline (render.py shows
+    it over the clip's first seconds) for every chosen clip, set as m["post"]
     (clean_post). Never raises: a failed call leaves the clips without post text.
     The call's tokens and count go into the ranking report like the ranking calls;
     report["postText"] says how it went. Returns the number of clips written for."""
@@ -1372,7 +1393,8 @@ def write_post_text(chosen: list[dict], words: list[dict], client, model: str, c
         return 0
     lines = build_lines(words)
     system = _load_prompt("post_text.md", title_max=POST_TITLE_MAX, caption_max=POST_CAPTION_MAX,
-                          hashtags_min=POST_HASHTAGS_MIN, hashtags_max=POST_HASHTAGS_MAX)
+                          hashtags_min=POST_HASHTAGS_MIN, hashtags_max=POST_HASHTAGS_MAX,
+                          headline_max=POST_HEADLINE_MAX)
     video = {k: (context or {}).get(k) for k in ("title", "channel")}
     user = format_context(video) + "Clips\n\n" + post_text_listing(chosen, lines)
     sub: dict = {"_deadline": time.monotonic() + POST_TEXT_TIME_LIMIT_S if POST_TEXT_TIME_LIMIT_S else None}

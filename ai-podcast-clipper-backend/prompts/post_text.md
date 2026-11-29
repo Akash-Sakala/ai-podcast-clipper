@@ -15,6 +15,12 @@ For every clip write:
   credit line, no emojis (the credit and hashtags are added separately).
 - `hashtags`: {hashtags_min} to {hashtags_max} hashtags without the # sign, each one word
   (no spaces): a mix of the clip's topic and one or two broad ones such as podcast.
+- `headline`: the hook shown on the video itself over its first three seconds, while a
+  scroller decides whether to stay. 3 to 7 words, at most {headline_max} characters. It
+  names the tension, surprise or payoff the clip is about, so the viewer wants to see how
+  it turns out, without giving the answer away. Different words from the title, not a
+  summary of it. Short and spoken-sounding, readable in two seconds. No hashtags, emojis,
+  quotation marks or full stop; a question mark is fine. It is shown in capital letters.
 
 Rules:
 
@@ -24,4 +30,4 @@ Rules:
 - Write in English.
 
 Return JSON only: a list with one object per clip, each with `id` (the clip's number),
-`title`, `caption` and `hashtags` (a list of strings).
+`title`, `caption`, `hashtags` (a list of strings) and `headline`.

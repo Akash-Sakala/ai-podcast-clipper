@@ -196,6 +196,8 @@ export type ClipPost = {
   caption?: string;
   /** With the # sign. */
   hashtags?: string[];
+  /** The hook headline burned into the clip's first seconds (Gemini's; not editable yet). */
+  headline?: string;
   /** The credit line; absent until edited (the page then shows the video's default). */
   credit?: string;
   /** When the clip was marked as posted on each platform (ISO time); null = not posted. */

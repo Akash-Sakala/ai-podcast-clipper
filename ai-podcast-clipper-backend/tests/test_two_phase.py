@@ -294,7 +294,7 @@ def test_youtube_job_sends_audio_then_only_the_clip_footage(tmp_path, monkeypatc
     (first_name, first_args), (second_name, second_args) = world.spawns
     assert first_name == "transcribe_and_rank" and first_args[0] == JOB_ID and first_args[1] == 5
     assert first_args[3:] == ("parakeet", "audio.m4a")
-    assert second_name == "render_clips" and second_args[1] == MOMENTS
+    assert second_name == "render_clips" and second_args[1] == [{**m, "headline": None} for m in MOMENTS]
     assert second_args[2] == [{"index": 0, "targetUs": 61_200_000}, {"index": 1, "targetUs": 300_000_000}]
     events = world.events
     assert events.index("audio download") < events.index("video download (audio 140)") \
@@ -1180,7 +1180,7 @@ def test_render_again_renders_the_saved_moments_without_gemini(tmp_path, monkeyp
     world = World(tmp_path, monkeypatch)
     assert pipeline.run_render_again(job_dir, keep_remote=False) == 0
     assert [name for name, _ in world.spawns] == ["render_clips"]              # no transcribe_and_rank
-    assert world.spawns[0][1][1] == MOMENTS
+    assert world.spawns[0][1][1] == [{**m, "headline": None} for m in MOMENTS]      # no post text: none
     assert ("transcript.json", f"/{JOB_ID}/transcript.json") in world.uploads
     data = read(job_dir)
     assert data["status"] == "done" and data["clips"] == ["clip_0.mp4", "clip_1.mp4"] and data["clipErrors"] == []

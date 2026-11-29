@@ -76,6 +76,21 @@ END_CARD_IN_S = 0.8
 END_CARD_FADE_S = 0.5
 END_CARD_RISE_PX = 240
 END_CARD_EASE_POWER = 3
+# Hook headline (the post text's "headline", Akash's choices 2026-11-29): black Anton capitals in a
+# white box, over the clip's first HEADLINE_SECONDS, then fading out over HEADLINE_FADE_S, so the
+# speaker and captions have the frame to themselves after that. It sits just above the captions
+# (its box ends HEADLINE_BOTTOM px from the frame's bottom), over the speaker's chest: the crop puts
+# the face in the upper half, so a box near the top covered foreheads on real clips, and the top
+# ~200 px are the platforms' own bar anyway.
+HEADLINE_SECONDS = 3.0
+HEADLINE_FADE_S = 0.3
+HEADLINE_FONT_SIZE = 84
+HEADLINE_MIN_FONT_SIZE = 60
+HEADLINE_LINE_CHARS = 22      # Anton capitals at 84 px are about 36 px wide: 22 fit in the box
+HEADLINE_BOTTOM = 680         # the box's bottom, from the frame's bottom (captions: 480 + ~130 px tall)
+HEADLINE_PAD = 24             # white around the text
+HEADLINE_MARGIN_H = 100
+HEADLINE_MIN_CLIP_S = 6.0     # a clip shorter than this gets none
 END_CARD_CAPTION_Y = 1012   # LUFS / dBTP / LU: the level the platforms play at
 
 # Video encoder settings. The segment is an intermediate, so it is near-lossless;
@@ -723,14 +738,61 @@ def _ass_text(word: str) -> str:
     return word.replace("\\", "/").replace("{", "(").replace("}", ")")
 
 
+def headline_lines(text: str | None, line_chars: int = HEADLINE_LINE_CHARS) -> tuple[list[str], int]:
+    """The hook headline in capitals on one line, or two balanced lines, and the font size that
+    fits its longest line ([], 0 when there is no headline)."""
+    words = " ".join(str(text or "").split()).upper().split(" ")
+    words = [w for w in words if w]
+    if not words:
+        return [], 0
+    one = " ".join(words)
+    lines = [one]
+    if len(one) > line_chars and len(words) > 1:
+        splits = [(" ".join(words[:i]), " ".join(words[i:])) for i in range(1, len(words))]
+        lines = list(min(splits, key=lambda pair: (max(len(pair[0]), len(pair[1])), len(pair[1]))))
+    longest = max(len(line) for line in lines)
+    size = HEADLINE_FONT_SIZE if longest <= line_chars else \
+        max(HEADLINE_MIN_FONT_SIZE, int(HEADLINE_FONT_SIZE * line_chars / longest))
+    return lines, size
+
+
+def add_headline(subs, headline: str | None, duration: float) -> bool:
+    """The hook headline as one ASS event on `subs` (a pysubs2 file): style "Hook", from the
+    first frame to HEADLINE_SECONDS, then a HEADLINE_FADE_S fade. False when there is none."""
+    import pysubs2
+
+    lines, size = headline_lines(headline)
+    if not lines or duration < HEADLINE_MIN_CLIP_S:
+        return False
+    style = pysubs2.SSAStyle()
+    style.fontname, style.fontsize = "Anton", size
+    style.primarycolor = pysubs2.Color(0, 0, 0)
+    # BorderStyle 3: an opaque box behind each line, in the outline colour (libass draws the
+    # shadow box in the back colour: white too, and no shadow).
+    style.borderstyle = 3
+    style.outlinecolor = pysubs2.Color(255, 255, 255)
+    style.backcolor = pysubs2.Color(255, 255, 255)
+    style.outline, style.shadow = float(HEADLINE_PAD), 0.0
+    style.alignment = pysubs2.Alignment.BOTTOM_CENTER       # ASS alignment 2: grows upwards
+    style.marginl = style.marginr = HEADLINE_MARGIN_H
+    style.marginv = HEADLINE_BOTTOM + HEADLINE_PAD
+    subs.styles["Hook"] = style
+    text = rf"{{\fad(0,{int(HEADLINE_FADE_S * 1000)})}}" + "\\N".join(_ass_text(line) for line in lines)
+    subs.events.append(pysubs2.SSAEvent(start=0, end=pysubs2.make_time(s=HEADLINE_SECONDS + HEADLINE_FADE_S),
+                                        text=text, style="Hook"))
+    return True
+
+
 def write_subtitles(words: list, clip_start: float, clip_end: float, path: pathlib.Path,
-                    max_words: int = SUBTITLE_MAX_WORDS, lift_at: float | None = None) -> int:
+                    max_words: int = SUBTITLE_MAX_WORDS, lift_at: float | None = None,
+                    headline: str | None = None) -> int:
     """Word-timed ASS captions: one line of up to five words (about 20 characters), white Anton
     100 px with a black outline, 25% up from the bottom, the word being spoken in amber with a short
     pop. One event per word, each showing its whole caption, back to back; a caption stays up at
     least SUBTITLE_MIN_S unless the next one starts sooner. From `lift_at` (clip time, the end
     card's start) the captions sit just above the card (bottom at END_CARD_CAPTION_Y); an event
-    running across that moment is split there. Returns the number of captions."""
+    running across that moment is split there. `headline`: the hook over the first seconds
+    (add_headline). Returns the number of captions."""
     import pysubs2
 
     groups = caption_groups(words, clip_start, clip_end, max_words)
@@ -774,6 +836,7 @@ def write_subtitles(words: list, clip_start: float, clip_end: float, path: pathl
             for a, b, text in spans:
                 subs.events.append(pysubs2.SSAEvent(start=pysubs2.make_time(s=a), end=pysubs2.make_time(s=b),
                                                     text=text, style="Default"))
+    add_headline(subs, headline, clip_end - clip_start)
     subs.save(str(path))
     return len(groups)
 
@@ -943,8 +1006,9 @@ def encode_pass(segment: pathlib.Path, width: int, height: int, chosen: list, su
 def render_clip(models, source: pathlib.Path, start: float, end: float, words: list, out_path: pathlib.Path,
                 work_dir: pathlib.Path, encoder: str = "nvenc", progress=None, conf_th: float = fast_asd.CONF_TH,
                 debug_dir: pathlib.Path | None = None, target_us: int | None = None,
-                card: pathlib.Path | None = None) -> dict:
+                card: pathlib.Path | None = None, headline: str | None = None) -> dict:
     """Render source[start:end] as a 1080x1920 clip with subtitles at out_path.
+    `headline`: the hook shown over the first seconds (write_subtitles), None for none.
     source is the whole video, or the clip's footage with target_us (see segments.py);
     start and end are times in the whole video either way. `card`: the clip's end card
     (endcard.py), laid over its last seconds; dropped (never the clip) if that encode fails.
@@ -1016,10 +1080,10 @@ def render_clip(models, source: pathlib.Path, start: float, end: float, words: l
 
     t = time.time()
     subtitles = work_dir / "subtitles.ass"
-    write_subtitles(words, start, end, subtitles)
+    write_subtitles(words, start, end, subtitles, headline=headline)
     card_start = end_card_start(duration) if card is not None else None
     if card is not None:
-        write_subtitles(words, start, end, work_dir / "subtitles_card.ass", lift_at=card_start)
+        write_subtitles(words, start, end, work_dir / "subtitles_card.ass", lift_at=card_start, headline=headline)
     tmp_out = work_dir / "clip.mp4"
     tick = lambda i: report("render", i / max(1, n_frames))  # noqa: E731
     used = {"card": False}
@@ -1039,6 +1103,7 @@ def render_clip(models, source: pathlib.Path, start: float, end: float, words: l
     followed = sum(1 for face in chosen if face)
     return {"timings": {k: round(v, 2) for k, v in timings.items()}, "frames": n_frames, "tracks": len(vid_tracks),
             "speakerFrames": followed, "encoder": encoder, "endCard": used["card"],
+            "headline": bool(headline_lines(headline)[0]) and duration >= HEADLINE_MIN_CLIP_S,
             "loudness": round(loudness["input_i"], 1) if loudness else None, "chosen": chosen, "rawChosen": raw_chosen,
             "switches": {"before": count_switches(raw_chosen), "after": count_switches(chosen),
                          "sourceCuts": max(0, len(ranges) - 1), **steady, **quiet,

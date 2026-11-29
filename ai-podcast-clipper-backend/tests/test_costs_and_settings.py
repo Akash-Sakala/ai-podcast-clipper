@@ -160,7 +160,7 @@ def test_user_settings_override_and_clamp(tmp_path, monkeypatch):
          "endCard": True}))
     applied = settings.apply_user_settings(tmp_path)
     assert applied == {"maxClips": 8, "mostReplayed": False, "sponsorBlock": False, "replayWeight": 0.6,
-                       "endCard": True}
+                       "endCard": True, "hookHeadline": True}
     (tmp_path / "settings.json").write_text(json.dumps({"maxClips": "7", "mostReplayed": "no"}))
     assert settings.apply_user_settings(tmp_path)["maxClips"] == 8             # bad values keep the last ones
 

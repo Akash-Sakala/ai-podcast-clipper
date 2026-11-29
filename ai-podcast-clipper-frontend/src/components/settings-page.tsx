@@ -40,6 +40,7 @@ const NAMES: Record<Key, string> = {
   replayWeight: "Audience weight",
   sponsorBlock: "SponsorBlock",
   endCard: "Credit card",
+  hookHeadline: "Hook headline",
 };
 
 /** "Clips per video, 6" or "Most replayed, on": what a screen reader hears after a save. */
@@ -298,6 +299,17 @@ export function SettingsPage({
       </Group>
 
       <Group title="Clip look">
+        <Row
+          title="Hook headline"
+          description="A short headline Gemini writes for each clip, in a white box above the captions for the first 3 seconds."
+          status={statusFor("hookHeadline")}
+        >
+          <Toggle
+            label="Hook headline"
+            checked={settings.hookHeadline}
+            onChange={(on) => update({ hookHeadline: on })}
+          />
+        </Row>
         <Row
           title="Credit card at the end"
           description="The last 4.5 seconds of every clip from a YouTube video show the episode's thumbnail, channel and title, and where in the episode the clip starts."

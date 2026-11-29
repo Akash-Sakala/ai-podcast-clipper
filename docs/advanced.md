@@ -11,6 +11,7 @@ Everything beyond setup and everyday use. Backend commands run from `ai-podcast-
 - [Where the video goes](#where-the-video-goes)
 - [Most replayed and SponsorBlock](#most-replayed-and-sponsorblock)
 - [Re-rank](#re-rank)
+- [Hook headline](#hook-headline)
 - [End-credit card](#end-credit-card)
 - [Post text](#post-text)
 - [Preview ranking locally](#preview-ranking-locally)
@@ -64,13 +65,14 @@ Backend settings live in `ai-podcast-clipper-backend/.env` (copied from `.env.ex
 - **runner**: read by `runner.py` when a run starts, no redeploy.
 - **deploy**: read by `modal deploy main.py`, so deploy again after changing it (see [When to redeploy](#when-to-redeploy)).
 
-The app's **Settings page** (gear icon) saves `data/settings.json`: currency, clips per video, Most replayed, audience weight and SponsorBlock. The runner reads it before every run, and its values win over `MOST_REPLAYED`, `SPONSORBLOCK` and `REPLAY_WEIGHT` below (the weight is capped at 0.6 there).
+The app's **Settings page** (gear icon) saves `data/settings.json`: currency, clips per video, Most replayed, audience weight, SponsorBlock, the hook headline and the credit card. The runner reads it before every run, and its values win over `MOST_REPLAYED`, `SPONSORBLOCK` and `REPLAY_WEIGHT` below (the weight is capped at 0.6 there).
 
 | Setting | Default | When | Meaning |
 |---|---|---|---|
 | `YOUTUBE_IPV4` | `on` | runner | Download YouTube videos over IPv4, which avoids repeated timeouts to one YouTube server on a broken IPv6 route. `off` lets the system choose |
 | `MOST_REPLAYED` | `on` | runner | Use YouTube's Most replayed graph: replay hotspots become clip candidates and each clip gets an audience score. See [Most replayed and SponsorBlock](#most-replayed-and-sponsorblock) |
 | `SPONSORBLOCK` | `on` | runner | Keep SponsorBlock-marked sponsor reads, self-promotion, subscribe reminders, intros, outros and previews out of clips |
+| `HOOK_HEADLINE` | `on` | runner | The hook headline over the first 3 seconds of every clip (see [Hook headline](#hook-headline)). The Settings page's switch wins over it |
 | `END_CARD` | `on` | runner | The credit card over the last 4.5 seconds of every clip from a YouTube video (see [End-credit card](#end-credit-card)). The Settings page's switch wins over it |
 | `REPLAY_WEIGHT` | `0.4` | runner | Share of the final score from the audience, 0-1. `0.4` = 60% Gemini, 40% viewers; `0` = Gemini only |
 | `CLIP_DOWNLOADS_AT_ONCE` | `8` | runner | Clips saved from Modal at the same time (1-16). The old fixed value was 2; on a 50 Mbps line, 8 at once measured 44 Mbps against about 20 |
@@ -182,6 +184,14 @@ While it runs, the page looks like a first run's: the same step rail (without Se
 
 When the re-rank is done, the clips page shows **Choose the clips to keep**: the new clips above the previous ones, each with a Keep checkbox. All new clips start ticked and no previous one; a badge marks the same moment in both sets (time ranges overlapping by at least half of the shorter clip). **Keep the new set** and **Keep the previous set** set the ticks; **Keep N clips** keeps the ticked clips, ranked together by score, and deletes the rest (`clipsets.apply_comparison`, run as `runner.py --keep-clips`). If that fails the previous clips and the choice stay as they were. Starting another re-rank or run discards a choice you never made. A video with no previous clips takes the new ones directly. Use it after a Gemini outage left fallback clips, or after editing `prompts/viral_moments.md` (deploy first: the prompts are part of the image).
 
+## Hook headline
+
+Every clip opens with a short headline over its first 3 seconds, while a scroller decides whether to stay (Akash's choices 2026-11-29: a new headline, the first 3 s, a white box).
+
+- **Written with the post text** (`prompts/post_text.md`, no extra call): `post.headline`, 3-7 words and at most 40 characters, naming the clip's tension or payoff without giving it away and in other words than the title. Code checks it (`moments.clean_headline`: one line, cut on a word, no quotes, hashtags, emojis or final full stop) and leaves it out when empty. A clip whose post text failed has none.
+- **Sent to the renderers** by the laptop (`phases.with_headlines`, every render including **Render again**): each moment gets `headline`, or none when the Settings page's **Hook headline** switch is off (`settings.json` `hookHeadline`, else `.env` `HOOK_HEADLINE`). Turning it off needs no redeploy.
+- **Drawn in the clip's one encode** (`render.add_headline`, an ASS event beside the captions, needs `modal deploy`): black Anton capitals in a white box (`BorderStyle` 3, 24 px around the text), on one line or two balanced lines of about 22 characters (84 px; a longer line gets a smaller size, down to 60 px), its box ending 680 px above the frame's bottom, just above the captions. It shows from the first frame to 3.0 s and fades out over 0.3 s. Near the top it covered the speaker's forehead on real clips (the crop puts the face in the upper half) and the platforms draw their own bar there. Clips shorter than 6 s get none. Not editable yet: the text is kept in job.json `clipDetails[].post.headline` and `moments.json`, and changing it means rendering the clip again (the light editor, roadmap step 8).
+
 ## End-credit card
 
 Every clip from a YouTube video ends with a credit card over its last 4.5 seconds (`render.END_CARD_SECONDS`), while the speaker keeps talking: the episode's own YouTube thumbnail, the channel, the episode title and a bar showing where in the episode the clip starts ("this clip starts at 34:12 of 1:42:05"). No seconds are added and nothing fades to black, so the clip still loops like a Short should.
@@ -195,7 +205,7 @@ Credit is not permission: YouTube's own help says that crediting the owner does 
 
 ## Post text
 
-After ranking, `transcribe_and_rank` makes one more Gemini call (`moments.write_post_text`, prompt `prompts/post_text.md`) with each chosen clip's own transcript and the video's title and channel. Each clip gets `post`: a Shorts `title` (at most 100 characters, cut on a word), a `caption` (at most 300 characters, ending on a sentence, hashtags removed) and 3-5 `hashtags`, all checked in code (`clean_post`). The call goes down the same model chain, has its own time limit (`POST_TEXT_TIME_LIMIT_SECONDS`), adds about 3-4k input and under 1k output tokens to the run's Gemini cost (under ₹0.5 on 3.8 Flash) and never fails the run: without it the clips simply have no post text. A re-rank writes new text for its new clips; Render again keeps the text in `moments.json`.
+After ranking, `transcribe_and_rank` makes one more Gemini call (`moments.write_post_text`, prompt `prompts/post_text.md`) with each chosen clip's own transcript and the video's title and channel. Each clip gets `post`: a Shorts `title` (at most 100 characters, cut on a word), a `caption` (at most 300 characters, ending on a sentence, hashtags removed), 3-5 `hashtags` and the on-screen `headline` (see [Hook headline](#hook-headline)), all checked in code (`clean_post`). The call goes down the same model chain, has its own time limit (`POST_TEXT_TIME_LIMIT_SECONDS`), adds about 3-4k input and under 1k output tokens to the run's Gemini cost (under ₹0.5 on 3.8 Flash) and never fails the run: without it the clips simply have no post text. A re-rank writes new text for its new clips; Render again keeps the text in `moments.json`.
 
 In the clip viewer, **Post** shows the title, caption, hashtags and a credit line (by default "Clip from <channel>, full episode: <link>"), each with a Copy button, plus **Copy all** (title, caption, credit and hashtags, a blank line apart). Changes save as you type (`PATCH /api/jobs/<id>/clips/<clip>/post`, into job.json `clipDetails[].post`, with `edited: true`); **Shorts** and **Reels** under "Posted on" record the date you marked the clip (`post.posted`), and the clip card shows where it was posted. The text can be changed only when the video is not running; a re-rank's new set is read-only until you keep it, and kept clips carry their text and posted marks with them.
 

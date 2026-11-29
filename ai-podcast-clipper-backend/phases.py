@@ -32,6 +32,7 @@ import costs
 import cutter
 import endcard
 import segments
+import settings
 import videostore
 from clipper_names import RENDER_FUNCTION, TRANSCRIBE_FUNCTION
 from cloud import BackgroundCall, finished, lookup_functions, spawn, wait_for
@@ -302,7 +303,8 @@ def render_on_modal(job: Job, functions: dict, first: dict, footage: list | None
     started = time.time()
     if saver is not None and hasattr(saver, "describe"):
         saver.describe(first["moments"])
-    call = spawn(job, functions[RENDER_FUNCTION], job.id, first["moments"], footage, first.get("clipWords"))
+    call = spawn(job, functions[RENDER_FUNCTION], job.id, with_headlines(first["moments"]), footage,
+                 first.get("clipWords"))
     second = wait_for(call, job, on_ready=saver.fetch if saver else None)
     finished(job)
     timings.update({f"gpu_{k}": v for k, v in (second.get("timings") or {}).items()})
@@ -474,6 +476,17 @@ def render_again_on_modal(job: Job, volume, moments: list, timings: dict, saver=
     footage = footage_on_modal(job, volume, video, moments, timings)
     first = {"moments": moments}
     return merge_results(first, render_on_modal(job, functions, first, footage, timings, saver))
+
+
+def with_headlines(moments: list) -> list:
+    """The moments as the renderers get them: each with "headline", the hook shown over its first
+    seconds (its post text's headline), or None when Settings has the hook headline off or the clip
+    has none. moments.json keeps the post text either way."""
+    out = []
+    for moment in moments:
+        headline = ((moment.get("post") or {}).get("headline") or "").strip() if settings.HOOK_HEADLINE else ""
+        out.append({**moment, "headline": headline or None})
+    return out
 
 
 def forget_download(job: Job, keep_video: bool) -> None:
