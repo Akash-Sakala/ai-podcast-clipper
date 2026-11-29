@@ -116,7 +116,7 @@ def main() -> int:
                              "(a later run removes them once they are a day old)")
     parser.add_argument("--keep-video", action="store_true",
                         help="Keep input.mp4 in the job folder after the run, instead of the kept videos "
-                             "(e.g. for benchmark_gpu.py)")
+                             "(e.g. for tools/benchmark_gpu.py)")
     parser.add_argument("--dry-run", action="store_true",
                         help="With --prune-videos: only list what would be deleted")
     parser.add_argument("--force", action="store_true",

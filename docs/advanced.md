@@ -107,9 +107,9 @@ To change the Modal secret (a new Gemini key, or `GEMINI_MODEL`), re-create it w
 ```powershell
 $gemini = Read-Host "Gemini API key"; $hf = Read-Host "HF token"
 modal secret create ai-podcast-clipper-secret "GEMINI_API_KEY=$gemini" "HF_TOKEN=$hf" --force
-(Get-Content .env) -replace '^GEMINI_API_KEY=.*', "GEMINI_API_KEY=$gemini" | Set-Content .env   # the copy rank_moments.py reads
+(Get-Content .env) -replace '^GEMINI_API_KEY=.*', "GEMINI_API_KEY=$gemini" | Set-Content .env   # the copy tools/rank_moments.py reads
 Remove-Variable gemini, hf
-python rank_moments.py --list-models   # "Current chain" should show OK for every model
+python tools/rank_moments.py --list-models   # "Current chain" should show OK for every model
 modal deploy main.py
 ```
 
@@ -119,12 +119,12 @@ Use a key from a project with billing on (AI Studio's paid tier). The free tier 
 
 `modal deploy main.py` bakes the code into the Modal image and reads the deploy-time settings. Run it again after changing:
 
-- `main.py`, `requirements.txt` or `download_parakeet.py`;
+- `main.py`, `requirements.txt` or `tools/download_parakeet.py`;
 - any module `main.py` bundles (its `add_local_python_source` list): `moments.py`, `replay.py`, `settings.py`, `audio_utils.py`, `parakeet_transcriber.py`, `render.py`, `costs.py`, `clipper_names.py`, `segments.py`;
 - the folders `asd/` and `prompts/` (editing a ranking prompt included);
 - a **deploy** setting in `.env` (see [Settings](#settings)).
 
-No redeploy is needed for the laptop-side modules (`runner.py`, `pipeline.py`, `phases.py`, `cloud.py`, `cutter.py`, `transfer.py`, `youtube.py`, `downloader.py`, `jobstore.py`, `media.py`, `billing.py`, `maintenance.py`, `run_history.py`, `fx.py`, `gemini_costs.py`, `videostore.py`, `clipsets.py`), for the frontend, or for the **runner** settings. `modal deploy` and `modal run` stop with a message when the S3FD weights are missing (`python download_weights.py` fetches them); `CLIPPER_SKIP_WEIGHT_CHECK=1` skips that check.
+No redeploy is needed for the laptop-side modules (`runner.py`, `pipeline.py`, `phases.py`, `cloud.py`, `cutter.py`, `transfer.py`, `youtube.py`, `downloader.py`, `jobstore.py`, `media.py`, `billing.py`, `maintenance.py`, `run_history.py`, `fx.py`, `gemini_costs.py`, `videostore.py`, `clipsets.py`), for the developer tools in `tools/` (except `tools/download_parakeet.py`, which runs inside the image build), for the frontend, or for the **runner** settings. `modal deploy` and `modal run` stop with a message when the S3FD weights are missing (`python tools/download_weights.py` fetches them); `CLIPPER_SKIP_WEIGHT_CHECK=1` skips that check.
 
 ## Command line
 
@@ -207,16 +207,16 @@ Runs only the Gemini step on a finished job, with no GPU and no rendering:
 
 ```powershell
 $env:GEMINI_API_KEY = "<your key>"
-python rank_moments.py --list-models                           # model IDs your key can use
-python rank_moments.py "..\data\jobs\<job id>" --max-clips 5   # writes moments.preview.json
+python tools/rank_moments.py --list-models                           # model IDs your key can use
+python tools/rank_moments.py "..\data\jobs\<job id>" --max-clips 5   # writes moments.preview.json
 ```
 
 To compare the saved picks of finished videos with what the current rules would pick, before deploying a prompt change:
 
 ```powershell
-python rank_moments.py --compare "..\data\jobs\<id 1>" "..\data\jobs\<id 2>" --dry-run   # Gemini calls it would make; makes none
-python rank_moments.py --compare "..\data\jobs\<id 1>" "..\data\jobs\<id 2>"             # writes data\eval\clip-comparison.html
-python rank_moments.py --compare "..\data\jobs\<id 1>" --reuse                         # rebuild the report from <job>\eval\ with no calls
+python tools/rank_moments.py --compare "..\data\jobs\<id 1>" "..\data\jobs\<id 2>" --dry-run   # Gemini calls it would make; makes none
+python tools/rank_moments.py --compare "..\data\jobs\<id 1>" "..\data\jobs\<id 2>"             # writes data\eval\clip-comparison.html
+python tools/rank_moments.py --compare "..\data\jobs\<id 1>" --reuse                         # rebuild the report from <job>\eval\ with no calls
 ```
 
 The report shows old and new picks side by side with scores under both profiles, the first and payoff sentences marked, and the lines after each cut, so a clip that stops before its answer is easy to see. Each ranking also prints, and the report shows, its Gemini tokens and estimated cost (rupees at the rate saved in `data/stats/fx.json`), so `--model` runs can be compared on cost as well.
@@ -322,13 +322,13 @@ The chart icon in the header opens `/stats`, for this month or all time: Modal's
 
 ## Choose a GPU
 
-`benchmark_gpu.py` renders clips from one of your finished jobs on several GPUs and prints the time and estimated cost of each. It runs as a separate, temporary app and does not touch the deployed one:
+`tools/benchmark_gpu.py` renders clips from one of your finished jobs on several GPUs and prints the time and estimated cost of each. It runs as a separate, temporary app and does not touch the deployed one:
 
 ```powershell
-modal run benchmark_gpu.py --job-dir "..\data\jobs\<job id>"                          # L4, A10, L40S, 2 clips each
-modal run benchmark_gpu.py --job-dir "..\data\jobs\<job id>" --gpus "A10,L40S" --clips 5
-modal run benchmark_gpu.py --job-dir "..\data\jobs\<job id>" --parity                 # old vs new crop decisions
-modal run benchmark_gpu.py --job-dir "..\data\jobs\<job id>" --preview 2 --gpus none # re-render clip_2 into <job>\preview
+modal run tools/benchmark_gpu.py --job-dir "..\data\jobs\<job id>"                          # L4, A10, L40S, 2 clips each
+modal run tools/benchmark_gpu.py --job-dir "..\data\jobs\<job id>" --gpus "A10,L40S" --clips 5
+modal run tools/benchmark_gpu.py --job-dir "..\data\jobs\<job id>" --parity                 # old vs new crop decisions
+modal run tools/benchmark_gpu.py --job-dir "..\data\jobs\<job id>" --preview 2 --gpus none # re-render clip_2 into <job>\preview
 ```
 
 `--preview` re-renders some of a job's clips (same moments, comma-separated clip numbers) with the current code into `<job dir>/preview/`, without touching the job. Use it to compare a clip before and after a change. It also prints how many crop changes the speaker hold removed.
@@ -408,8 +408,8 @@ The file wins when both are set.
 | "The backend Python environment wasn't found" | Create the backend `.venv` (see the README's setup) or set `RUNNER_PYTHON` in the frontend `.env` |
 | App or secret `ai-podcast-clipper` not found | Run `modal deploy main.py`, or create the secret (see the README's setup) |
 | No Most replayed graph on a popular video | `runner.log` has the reason. "Sign in to confirm you're not a bot": set up [YouTube cookies](#youtube-cookies), then **Re-rank**. Otherwise YouTube shows no graph for that video yet |
-| "Gemini was busy, so these clips were picked without it" | They came from the transcript or were cut around a replay peak. Click **Re-rank** later, or check the model IDs with `rank_moments.py --list-models` |
+| "Gemini was busy, so these clips were picked without it" | They came from the transcript or were cut around a replay peak. Click **Re-rank** later, or check the model IDs with `tools/rank_moments.py --list-models` |
 | HTTP 429 from Hugging Face during the first deploy | Add `HF_TOKEN` to the Modal secret and deploy again |
 | Modal auth or token errors | Run `modal setup` again in the backend venv |
-| "Model weights missing or damaged" when deploying | Run `pip install gdown; python download_weights.py` |
+| "Model weights missing or damaged" when deploying | Run `pip install gdown; python tools/download_weights.py` |
 | Clips rendered but saving failed | Click **Try again**: the clips are still on Modal and are downloaded without rendering again |

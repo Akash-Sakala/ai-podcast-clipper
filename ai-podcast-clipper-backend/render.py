@@ -2,7 +2,7 @@
 Render one vertical clip: cut -> find the speaker (LR-ASD) -> 9:16 frames -> one encode.
 
 Used by the Renderer class in main.py (one clip per GPU container) and by
-benchmark_gpu.py. It replaces the old per-clip chain, which cut the clip by
+tools/benchmark_gpu.py. It replaces the old per-clip chain, which cut the clip by
 decoding the whole video up to it, ran Columbia_test.py in a new Python process
 (JPG frame dump, XVID face videos, an unused debug video), and then encoded the
 clip three times. The speaker decisions use the same algorithm and parameters

@@ -6,17 +6,17 @@ tuning prompts/viral_moments.md or seeing why a job produced few clips.
 
     pip install -r requirements-local.txt
     $env:GEMINI_API_KEY = "<your key>"        # or GEMINI_API_KEY=... in .env
-    python rank_moments.py --list-models      # model IDs your key can use (for GEMINI_MODELS)
-    python rank_moments.py "..\\data\\jobs\\<job id>" --max-clips 5
+    python tools/rank_moments.py --list-models      # model IDs your key can use (for GEMINI_MODELS)
+    python tools/rank_moments.py "..\\data\\jobs\\<job id>" --max-clips 5
 
 Writes <job dir>/moments.preview.json; job.json and the clips are not touched.
 
 Compare the saved picks (moments.json) with what the current rules pick, before any GPU
 time is spent. Each job costs its windows + 1 Gemini calls (2 for a video up to 45 min):
 
-    python rank_moments.py --compare "..\\data\\jobs\\<id>" "..\\data\\jobs\\<id2>" --dry-run   # calls only
-    python rank_moments.py --compare "..\\data\\jobs\\<id>"            # ranks, writes <job>\\eval\\
-    python rank_moments.py --compare "..\\data\\jobs\\<id>" --reuse    # report again, no calls
+    python tools/rank_moments.py --compare "..\\data\\jobs\\<id>" "..\\data\\jobs\\<id2>" --dry-run   # calls only
+    python tools/rank_moments.py --compare "..\\data\\jobs\\<id>"            # ranks, writes <job>\\eval\\
+    python tools/rank_moments.py --compare "..\\data\\jobs\\<id>" --reuse    # report again, no calls
 
 The HTML report goes to <data dir>\\eval\\clip-comparison.html (or --out). Each ranking
 prints its Gemini tokens and estimated cost (gemini_costs.py), and the report shows them.
@@ -29,6 +29,10 @@ import os
 import pathlib
 import sys
 
+# Run as tools/rank_moments.py: the app's modules are in the backend folder above.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+
+# isort: split
 import settings  # loads .env before moments reads its settings
 
 # isort: split

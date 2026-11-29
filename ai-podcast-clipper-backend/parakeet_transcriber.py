@@ -11,7 +11,7 @@ transcribes pause-aligned chunks (see audio_utils) one at a time: batching padde
 chunks changed ~4% of words and raised the difference to 12.9% (from 11.5%) on
 the child conversation, and a 28 s chunk takes only milliseconds on a GPU anyway.
 The same code runs on the CPU (device="cpu"). The image build downloads the model
-(download_parakeet.py).
+(tools/download_parakeet.py).
 """
 
 from __future__ import annotations

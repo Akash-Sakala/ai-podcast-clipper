@@ -9,8 +9,8 @@ check_before_deploy() when the Modal CLI deploys or runs it, and stops with a me
 Fetch (or verify) the weights once:
 
     pip install gdown
-    python download_weights.py            # downloads sfd_face.pth if missing, checks both files
-    python download_weights.py --check    # only checks
+    python tools/download_weights.py      # downloads sfd_face.pth if missing, checks both files
+    python tools/download_weights.py --check  # only checks
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import os
 import pathlib
 import sys
 
-ASD_DIR = pathlib.Path(__file__).resolve().parent / "asd"
+ASD_DIR = pathlib.Path(__file__).resolve().parent.parent / "asd"     # tools/ sits in the backend folder
 S3FD_GDRIVE_ID = "1KafnHz7ccT-3IyddBsL5yi2xGtxAKypt"
 
 # path inside asd/ -> SHA-256 (sfd_face.pth as downloaded from the id above on 2026-11-14;
@@ -78,7 +78,7 @@ def check_before_deploy(argv: list[str] | None = None, asd_dir: pathlib.Path = A
     if found:
         raise SystemExit("Model weights missing or damaged, so every clip would fail to render:\n  - "
                          + "\n  - ".join(found)
-                         + "\nFix it with:  pip install gdown; python download_weights.py")
+                         + "\nFix it with:  pip install gdown; python tools/download_weights.py")
 
 
 def download_s3fd(asd_dir: pathlib.Path = ASD_DIR) -> pathlib.Path:

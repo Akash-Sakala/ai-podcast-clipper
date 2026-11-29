@@ -28,7 +28,8 @@ ignore = ["B905", "E741", "UP017"]
 "tests/test_render.py" = ["B033"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["audio_utils", "billing", "clipper_names", "cloud", "costs", "cutter", "download_parakeet",
-                     "download_weights", "downloader", "fast_asd", "fx", "jobstore", "main", "maintenance", "media",
-                     "model", "moments", "parakeet_transcriber", "phases", "pipeline", "rank_moments", "render",
-                     "replay", "run_history", "runner", "segments", "settings", "transfer", "youtube"]
+known-first-party = ["audio_utils", "billing", "camera", "cancel", "clipper_names", "clipsets", "cloud", "costs",
+                     "cutter", "downloader", "endcard", "fast_asd", "fx", "gemini_costs", "jobstore", "main",
+                     "maintenance", "media", "model", "moments", "notify", "parakeet_transcriber", "phases",
+                     "pipeline", "render", "replay", "run_history", "runner", "segments", "settings", "tools",
+                     "transfer", "videostore", "youtube", "ytdlp_update"]

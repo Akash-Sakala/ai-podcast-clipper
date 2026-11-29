@@ -174,15 +174,14 @@ def toast_xml(heading: str, body: str, url: str) -> str:
     buttons and Windows' standard notification sound.
 
     Windows turns Do not disturb on by itself while an app is full screen (a video, a game),
-    and that rule hides every banner, ordinary and priority ones alike: on 2026-11-29 both
-    of Akash's runs reached the notification centre silently while he watched a full-screen
-    video, and a *reminder* (which ordinary Do not disturb lets through) was hidden too.
+    and that rule hides every banner, ordinary and priority ones alike, a *reminder* (which
+    ordinary Do not disturb lets through) included.
     An important notification gets through Do not disturb, the full-screen rule included,
     for this app only, once the owner allows it: Windows asks on the first one, and the
     switch is "Allow app to send important notifications when do not disturb is on" on
     the app's page in Settings > System > Notifications. Every other app stays quiet.
     NOTIFY_SCENARIO=reminder sends reminders instead. The sound is set explicitly: a
-    reminder's own sound was silent on Akash's laptop."""
+    reminder's own sound was silent on a real Windows 11 laptop."""
     link = quoteattr(url)
     return (f'<toast activationType="protocol" launch={link} scenario="{SCENARIO}">'
             f'<visual><binding template="ToastGeneric">'

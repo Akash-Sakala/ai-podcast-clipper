@@ -12,7 +12,7 @@
 # window), so the image needs no libGL. scenedetect stays on 0.6.7.1 (asd/fast_asd.py
 # uses scenedetect.video_manager, removed in 0.7; same algorithm as the parity reference).
 # tqdm, scikit-learn and pandas are only for the vendored asd/Columbia_test.py and
-# asd/ASD.py (benchmark_gpu.py --parity).
+# asd/ASD.py (tools/benchmark_gpu.py --parity).
 tqdm==4.70.1
 torch==2.8.0
 torchvision==0.23.0

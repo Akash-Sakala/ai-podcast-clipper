@@ -640,7 +640,7 @@ def test_main_uses_the_names_and_ships_the_module_to_the_containers():
     source = (BACKEND / "main.py").read_text(encoding="utf-8")
     shipped = source[source.index(".add_local_python_source("):].split(")")[0]
     assert '"clipper_names"' in shipped and '"settings"' in shipped
-    for module in ("pipeline.py", "transfer.py", "benchmark_gpu.py", "main.py"):
+    for module in ("pipeline.py", "transfer.py", "tools/benchmark_gpu.py", "main.py"):
         text = (BACKEND / module).read_text(encoding="utf-8")
         assert "clipper_names" in text and '"ai-podcast-clipper-jobs"' not in text, module
 

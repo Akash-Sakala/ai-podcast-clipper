@@ -1075,7 +1075,11 @@ def web(tmp_path):
         def log_message(self, *args):
             pass
 
-    server = socketserver.TCPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(root)))
+    class Server(socketserver.TCPServer):
+        def handle_error(self, request, client_address):
+            pass                                      # yt-dlp hangs up early; Windows reports it as a reset
+
+    server = Server(("127.0.0.1", 0), functools.partial(Quiet, directory=str(root)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield root, f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()

@@ -68,29 +68,40 @@ function spawnRunner(
 
 const missingPython = `Python not found at ${RUNNER_PYTHON}. Create the backend venv or set RUNNER_PYTHON in .env`;
 
+/** Whether the backend Python environment is there to run runner.py. */
+const haveRunner = () => fs.existsSync(RUNNER_PYTHON);
+
+/**
+ * `runner.py --job-dir <job dir> <args>` in the background, its output appended to the
+ * job's runner.log. Returns false (and runs nothing) when the backend Python is missing.
+ */
+function spawnForJob(
+  id: string,
+  args: string[],
+  onEnd?: (ok: boolean, error?: Error) => void,
+) {
+  if (!haveRunner()) return false;
+  const dir = jobDir(id);
+  spawnRunner(["--job-dir", dir, ...args], path.join(dir, "runner.log"), onEnd);
+  return true;
+}
+
 /** Starts runner.py for a job in the background and returns immediately. */
 export async function startRunner(id: string, extraArgs: string[] = []) {
-  const dir = jobDir(id);
-  if (!fs.existsSync(RUNNER_PYTHON)) {
+  const started = spawnForJob(id, extraArgs, (_ok, error) => {
+    if (!error) return;
+    void updateJob(id, {
+      status: "failed",
+      message: "Failed",
+      error: `Could not start the runner: ${error.message}`,
+    });
+  });
+  if (!started)
     await updateJob(id, {
       status: "failed",
       message: "Failed",
       error: missingPython,
     });
-    return;
-  }
-  spawnRunner(
-    ["--job-dir", dir, ...extraArgs],
-    path.join(dir, "runner.log"),
-    (_ok, error) => {
-      if (!error) return;
-      void updateJob(id, {
-        status: "failed",
-        message: "Failed",
-        error: `Could not start the runner: ${error.message}`,
-      });
-    },
-  );
 }
 
 /**
@@ -99,15 +110,9 @@ export async function startRunner(id: string, extraArgs: string[] = []) {
  * worked; the job's runner.log says why not.
  */
 export function cancelRunner(id: string): Promise<boolean> {
-  if (!fs.existsSync(RUNNER_PYTHON)) return Promise.resolve(false);
-  const dir = jobDir(id);
-  return new Promise((resolve) =>
-    spawnRunner(
-      ["--job-dir", dir, "--cancel"],
-      path.join(dir, "runner.log"),
-      (ok) => resolve(ok),
-    ),
-  );
+  return new Promise((resolve) => {
+    if (!spawnForJob(id, ["--cancel"], (ok) => resolve(ok))) resolve(false);
+  });
 }
 
 /**
@@ -116,7 +121,7 @@ export function cancelRunner(id: string): Promise<boolean> {
  * browser notifications instead.
  */
 export function desktopNotifications() {
-  return process.platform === "win32" && fs.existsSync(RUNNER_PYTHON);
+  return process.platform === "win32" && haveRunner();
 }
 
 /**
@@ -124,9 +129,7 @@ export function desktopNotifications() {
  * runner can't send it, so `runner.py --job-dir <dir> --notify` does.
  */
 export function notifyRunEnded(id: string) {
-  if (!fs.existsSync(RUNNER_PYTHON)) return;
-  const dir = jobDir(id);
-  spawnRunner(["--job-dir", dir, "--notify"], path.join(dir, "runner.log"));
+  spawnForJob(id, ["--notify"]);
 }
 
 /**
@@ -140,7 +143,7 @@ export function startRunnerTask(
   /** Called once when the task ends (ok: it exited with code 0). Not called if this server stops first. */
   onEnd?: (ok: boolean) => void,
 ) {
-  if (!fs.existsSync(RUNNER_PYTHON)) return false;
+  if (!haveRunner()) return false;
   fs.mkdirSync(STATS_DIR, { recursive: true });
   spawnRunner(
     ["--data-dir", DATA_DIR, ...args],

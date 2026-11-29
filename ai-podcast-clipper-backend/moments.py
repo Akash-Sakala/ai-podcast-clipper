@@ -45,6 +45,7 @@ import pathlib
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 
 import replay as replay_signals
 
@@ -75,7 +76,7 @@ NEW_THOUGHT_PAUSE_S = 1.5
 # Never return fewer clips than this (missing slots are filled from the transcript).
 MIN_CLIPS = int(_env_float("MIN_CLIPS", 3))
 # Models tried in order; a busy model gets one quick retry, then the next one is used.
-# Check which IDs your key can use with `python rank_moments.py --list-models`.
+# Check which IDs your key can use with `python tools/rank_moments.py --list-models`.
 DEFAULT_GEMINI_MODELS = "gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite"
 GEMINI_MODELS = [m.strip() for m in (os.environ.get("GEMINI_MODELS") or DEFAULT_GEMINI_MODELS).split(",")
                  if m.strip()]
@@ -1117,25 +1118,44 @@ def _judge_skip_reason(client, generate, report: dict) -> str | None:
     return None
 
 
+@dataclass
+class _Ranking:
+    """What every stage of one select_moments call shares."""
+    client: object
+    model: str
+    context: dict | None
+    min_s: float
+    max_s: float
+    grace_s: float
+    generate: object
+    report: dict
+    log: object
+    lines: list[dict]
+    replay_context: dict | None
+    hotspots: list[dict]
+    skips: list
+    replay_report: dict
+    judge_report: dict
+
+
 def select_moments(words: list[dict], max_clips: int, client, model: str, context: dict | None = None,
                    min_s: float | None = None, max_s: float | None = None, generate=_generate_json,
                    log=print, report: dict | None = None, min_clips: int | None = None) -> list[dict]:
     """Return up to `max_clips` ranked, non-overlapping moments (best first).
 
-    Gemini calls: one per window (one window up to 45 min) plus one judge call.
-    Never returns fewer than `min_clips` (MIN_CLIPS, default 3) when the video is
-    long enough: missing slots are filled from the transcript and marked
-    source="fallback". `report` (a dict) receives counts and any Gemini errors.
+    Stages: propose (one Gemini call per window, one window up to 45 min) -> sort the
+    proposals (SponsorBlock, too long, near-duplicates) -> cut uncovered replay hotspots in
+    code -> judge (one call over the shortlist) -> blend with the audience score and pick
+    the top -> fill from the transcript. Never returns fewer than `min_clips` (MIN_CLIPS,
+    default 3) when the video is long enough: missing slots are filled from the transcript
+    and marked source="fallback". `report` (a dict) receives counts and any Gemini errors.
     context["replay"] (replay.ranking_context) adds the Most replayed hotspots, the
     audience score and the SponsorBlock ranges to leave out.
     """
-    min_s = MIN_CLIP_S if min_s is None else min_s
-    max_s = MAX_CLIP_S if max_s is None else max_s
-    grace_s = CLIP_GRACE_S
-    min_clips = min(MIN_CLIPS if min_clips is None else min_clips, max_clips)
-    report = report if report is not None else {}
     import time
 
+    report = report if report is not None else {}
+    min_clips = min(MIN_CLIPS if min_clips is None else min_clips, max_clips)
     judge_report = {"ran": False, "complete": 0, "incomplete": 0, "adjusted": 0, "droppedTooLong": 0}
     report.update({"model": model, "models": model_chain(model), "errors": [], "returned": 0, "valid": 0,
                    "fallback": 0, "timedOut": False, "calls": 0, "usage": [], "tooLong": 0, "profile": SCORE_PROFILE,
@@ -1146,120 +1166,156 @@ def select_moments(words: list[dict], max_clips: int, client, model: str, contex
     replay_context = (context or {}).get("replay") or None
     hotspots = build_hotspots(replay_context)
     skips = (replay_context or {}).get("skips") or []
-    replay_report = {"available": bool((replay_context or {}).get("heatmap")), "hotspots": len(hotspots),
-                     "skips": len(skips), "droppedForSponsor": 0, "cutInCode": 0,
-                     "weight": float((replay_context or {}).get("weight", replay_signals.DEFAULT_WEIGHT))}
-
-    lines = build_lines(words)
-    if not lines:
+    run = _Ranking(client=client, model=model, context=context,
+                   min_s=MIN_CLIP_S if min_s is None else min_s, max_s=MAX_CLIP_S if max_s is None else max_s,
+                   grace_s=CLIP_GRACE_S, generate=generate, report=report, log=log, lines=build_lines(words),
+                   replay_context=replay_context, hotspots=hotspots, skips=skips,
+                   replay_report={"available": bool((replay_context or {}).get("heatmap")),
+                                  "hotspots": len(hotspots), "skips": len(skips), "droppedForSponsor": 0,
+                                  "cutInCode": 0,
+                                  "weight": float((replay_context or {}).get("weight", replay_signals.DEFAULT_WEIGHT))},
+                   judge_report=judge_report)
+    if not run.lines:
         report["reason"] = "empty transcript"
         report.pop("_deadline", None)
         return []
-    windows = split_windows(lines)
+
+    candidates = _propose(run, max_clips)
+    unique, too_long = _sort_proposals(run, candidates)
+    built = _cut_uncovered_hotspots(run, unique)
+    pool = _judge(run, unique, built, too_long, max_clips)
+    apply_replay(pool, replay_context, hotspots)
+    chosen = select_top(pool, max_clips)
+    if len(chosen) < min_clips:
+        chosen = _fill_from_transcript(run, chosen, min_clips)
+
+    run.replay_report["chosenOnHotspot"] = sum(1 for c in chosen if c.get("peak"))
+    if hotspots or skips:
+        report["replay"] = run.replay_report
+    report["chosen"] = len(chosen)
+    report["seconds"] = round(time.monotonic() - ranking_started, 1)
+    report.pop("_deadline", None)
+    _finish(run, chosen)
+    return chosen
+
+
+def _propose(run: _Ranking, max_clips: int) -> list[dict]:
+    """Stage 1: one proposal call per window, in parallel. A failed window loses only itself."""
+    windows = split_windows(run.lines)
     # 8 candidates for a 5-clip job: enough to choose from, ~20% less output than 10.
     per_window = max(8, max_clips + 3) if len(windows) == 1 else max(5, max_clips)
-    log(f"Moment selection: {len(lines)} lines, {len(windows)} window(s), "
-        f"{per_window} candidates per window, model {model}, score profile {SCORE_PROFILE}"
-        + (f", {len(hotspots)} replay hotspot(s)" if hotspots else "")
-        + (f", {len(skips)} SponsorBlock range(s) left out" if skips else ""))
+    run.log(f"Moment selection: {len(run.lines)} lines, {len(windows)} window(s), "
+            f"{per_window} candidates per window, model {run.model}, score profile {SCORE_PROFILE}"
+            + (f", {len(run.hotspots)} replay hotspot(s)" if run.hotspots else "")
+            + (f", {len(run.skips)} SponsorBlock range(s) left out" if run.skips else ""))
 
-    def window_spots(window):
-        return [h for h in hotspots if window[0]["start"] <= h["center"] <= window[-1]["end"]]
-
-    def run(window):
-        spots = window_spots(window)
+    def one(window):
+        spots = [h for h in run.hotspots if window[0]["start"] <= h["center"] <= window[-1]["end"]]
         try:
-            return propose_candidates(client, model, window, max(per_window, len(spots) + 3), context, min_s, max_s,
-                                      generate, report, log, hotspots=spots, skips=skips, grace_s=grace_s)
+            return propose_candidates(run.client, run.model, window, max(per_window, len(spots) + 3), run.context,
+                                      run.min_s, run.max_s, run.generate, run.report, run.log, hotspots=spots,
+                                      skips=run.skips, grace_s=run.grace_s)
         except Exception as exc:  # noqa: BLE001 - one failed window must not lose the others
-            log(f"Window {window[0]['start']:.0f}-{window[-1]['end']:.0f}s failed: {exc!r}")
+            run.log(f"Window {window[0]['start']:.0f}-{window[-1]['end']:.0f}s failed: {exc!r}")
             return []
 
     with ThreadPoolExecutor(max_workers=min(4, len(windows))) as pool:
-        candidates = [dict(c, source="gemini") for batch in pool.map(run, windows) for c in batch]
+        return [dict(c, source="gemini") for batch in pool.map(one, windows) for c in batch]
 
+
+def _sort_proposals(run: _Ranking, candidates: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Stage 2: SponsorBlock ranges out, over-long proposals set aside for the judge, and
+    near-duplicates from overlapping windows dropped (the higher score stays).
+    Returns (unique, too_long), each best first."""
     # SponsorBlock: sponsor reads, intros, outros and previews never become clips.
-    kept = [c for c in candidates if not replay_signals.touches_sponsor(c["start"], c["end"], skips)]
-    replay_report["droppedForSponsor"] += len(candidates) - len(kept)
+    kept = [c for c in candidates if not replay_signals.touches_sponsor(c["start"], c["end"], run.skips)]
+    run.replay_report["droppedForSponsor"] += len(candidates) - len(kept)
     # Proposals longer than the cap are never cut down in code; only the judge can save them.
     too_long = sorted((c for c in kept if c.get("tooLong")), key=lambda c: c["score"], reverse=True)
-    report["tooLong"] = len(too_long)
+    run.report["tooLong"] = len(too_long)
     for c in too_long:
         c["wasTooLong"] = True
     if too_long:
-        log(f"{len(too_long)} proposal(s) longer than {max_s + grace_s:.0f} s: kept out unless the judge fixes them")
-
-    # Windows overlap: drop near-duplicates, keeping the higher score.
+        run.log(f"{len(too_long)} proposal(s) longer than {run.max_s + run.grace_s:.0f} s: "
+                "kept out unless the judge fixes them")
     unique: list[dict] = []
     for cand in sorted((c for c in kept if not c.get("tooLong")), key=lambda c: c["score"], reverse=True):
         if all(overlap_ratio(cand, u) < 0.5 for u in unique):
             unique.append(cand)
+    return unique, too_long
 
-    # Hotspots Gemini did not cover get a clip cut around them in code.
-    built = []
-    for spot in hotspots:
+
+def _cut_uncovered_hotspots(run: _Ranking, unique: list[dict]) -> list[dict]:
+    """Stage 3: a replay hotspot no proposal covers gets a clip cut around it in code."""
+    built: list[dict] = []
+    for spot in run.hotspots:
         if any(c["start"] <= spot["center"] <= c["end"] for c in unique + built):
             continue
-        cand = peak_candidate(spot, lines, min_s, max_s)
-        if cand and not replay_signals.touches_sponsor(cand["start"], cand["end"], skips):
+        cand = peak_candidate(spot, run.lines, run.min_s, run.max_s)
+        if cand and not replay_signals.touches_sponsor(cand["start"], cand["end"], run.skips):
             built.append(cand)
-    replay_report["cutInCode"] = len(built)
+    run.replay_report["cutInCode"] = len(built)
     if built:
-        log(f"{len(built)} replay hotspot(s) without a Gemini candidate: cut in code, scored by the judge")
+        run.log(f"{len(built)} replay hotspot(s) without a Gemini candidate: cut in code, scored by the judge")
+    return built
 
-    # One judge call over the shortlist: final-text scores, completeness, boundary fixes.
+
+def _judge(run: _Ranking, unique: list[dict], built: list[dict], too_long: list[dict],
+           max_clips: int) -> list[dict]:
+    """Stage 4: one judge call over the shortlist (final-text scores, completeness, boundary
+    fixes). Without it (no client, no time left, or a failure) the proposal scores stand.
+    Returns the pool to pick from, over-long clips the judge did not fix left out."""
     shortlist = unique[: max(3 * max_clips, 12)] + built + too_long[:JUDGE_TOO_LONG_MAX]
     rest = unique[max(3 * max_clips, 12):]
-    skip = _judge_skip_reason(client, generate, report) if shortlist else "no candidates"
+    skip = _judge_skip_reason(run.client, run.generate, run.report) if shortlist else "no candidates"
     if skip:
         if shortlist:
-            log(f"Judge call skipped ({skip}): using the proposal scores")
+            run.log(f"Judge call skipped ({skip}): using the proposal scores")
         pool = unique + built
     else:
         try:
-            judged, counts = judge_candidates(client, model, shortlist, lines, min_s, max_s, grace_s, skips,
-                                              hotspots, context, generate, report, log)
-            judge_report.update(counts, ran=True)
+            judged, counts = judge_candidates(run.client, run.model, shortlist, run.lines, run.min_s, run.max_s,
+                                              run.grace_s, run.skips, run.hotspots, run.context, run.generate,
+                                              run.report, run.log)
+            run.judge_report.update(counts, ran=True)
             # A hotspot clip the judge has now scored competes like any Gemini pick.
             pool = [dict(c, source="gemini") if c.get("source") == "replay" and c.get("scores") else c
                     for c in judged] + rest
-        except Exception as exc:  # noqa: BLE001
-            log(f"Judge call failed, using the proposal scores and the payoff check: {exc!r}")
-            judge_report["failed"] = True
+        except Exception as exc:  # noqa: BLE001 - the judge is a refinement: the proposals still stand
+            run.log(f"Judge call failed, using the proposal scores and the payoff check: {exc!r}")
+            run.judge_report["failed"] = True
             pool = unique + built
     rescued = sum(1 for c in pool if c.get("wasTooLong") and not c.get("tooLong"))
-    judge_report["droppedTooLong"] = len(too_long) - rescued
-    unique = [c for c in pool if not c.get("tooLong")]
+    run.judge_report["droppedTooLong"] = len(too_long) - rescued
+    return [c for c in pool if not c.get("tooLong")]
 
-    apply_replay(unique, replay_context, hotspots)
-    chosen = select_top(unique, max_clips)
-    if len(chosen) < min_clips:
-        log(f"Gemini delivered {len(chosen)} usable moment(s); filling to {min_clips} from the transcript")
-        filled = list(chosen)
-        fallbacks = [c for c in heuristic_candidates(lines, min_s, min(max_s, HEURISTIC_MAX_S))
-                     if not replay_signals.touches_sponsor(c["start"], c["end"], skips)]
-        apply_replay(fallbacks, replay_context, hotspots)
-        ranked = sorted(fallbacks, key=lambda c: c["score"], reverse=True)
-        # First pass keeps fallback picks >= 2 min apart for variety, second pass fills any gap.
-        for gap in (120.0, 0.0):
-            for cand in ranked:
-                if len(filled) >= min_clips:
-                    break
-                if all(not overlaps(cand, o) and (o.get("source") != "fallback" or
-                       min(abs(cand["start"] - o["end"]), abs(o["start"] - cand["end"])) >= gap)
-                       for o in filled):
-                    filled.append(cand)
-        # Gemini picks always rank above clips cut in code, and those above transcript fallbacks.
-        filled.sort(key=lambda c: (tier(c), not is_incomplete(c), c["score"]), reverse=True)
-        chosen = [dict(c, rank=i + 1, duration=round(c["end"] - c["start"], 2)) for i, c in enumerate(filled)]
-        report["fallback"] = sum(1 for c in chosen if c.get("source") == "fallback")
 
-    replay_report["chosenOnHotspot"] = sum(1 for c in chosen if c.get("peak"))
-    if hotspots or skips:
-        report["replay"] = replay_report
-    report["chosen"] = len(chosen)
-    report["seconds"] = round(time.monotonic() - ranking_started, 1)
-    report.pop("_deadline", None)
+def _fill_from_transcript(run: _Ranking, chosen: list[dict], min_clips: int) -> list[dict]:
+    """Stage 6: fewer than min_clips usable moments: fill from the transcript (source="fallback")."""
+    run.log(f"Gemini delivered {len(chosen)} usable moment(s); filling to {min_clips} from the transcript")
+    filled = list(chosen)
+    fallbacks = [c for c in heuristic_candidates(run.lines, run.min_s, min(run.max_s, HEURISTIC_MAX_S))
+                 if not replay_signals.touches_sponsor(c["start"], c["end"], run.skips)]
+    apply_replay(fallbacks, run.replay_context, run.hotspots)
+    ranked = sorted(fallbacks, key=lambda c: c["score"], reverse=True)
+    # First pass keeps fallback picks >= 2 min apart for variety, second pass fills any gap.
+    for gap in (120.0, 0.0):
+        for cand in ranked:
+            if len(filled) >= min_clips:
+                break
+            if all(not overlaps(cand, o) and (o.get("source") != "fallback" or
+                   min(abs(cand["start"] - o["end"]), abs(o["start"] - cand["end"])) >= gap)
+                   for o in filled):
+                filled.append(cand)
+    # Gemini picks always rank above clips cut in code, and those above transcript fallbacks.
+    filled.sort(key=lambda c: (tier(c), not is_incomplete(c), c["score"]), reverse=True)
+    chosen = [dict(c, rank=i + 1, duration=round(c["end"] - c["start"], 2)) for i, c in enumerate(filled)]
+    run.report["fallback"] = sum(1 for c in chosen if c.get("source") == "fallback")
+    return chosen
+
+
+def _finish(run: _Ranking, chosen: list[dict]) -> None:
+    """Working fields out, every reported field present, one log line per chosen clip."""
     for m in chosen:
         m.pop("hotspot", None)
         m.pop("tooLong", None)
@@ -1269,9 +1325,8 @@ def select_moments(words: list[dict], max_clips: int, client, model: str, contex
         audience = f" audience {m['audience']:5.1f}" if m.get("audience") is not None else ""
         peak = f" [{m['peak']['id']}]" if m.get("peak") else ""
         whole = " incomplete" if is_incomplete(m) else ""
-        log(f"  #{m['rank']} score {m['score']:5.1f}{audience}  {m['start']:8.2f}-{m['end']:8.2f}  "
-            f"[{m.get('source', 'gemini')}]{peak}{whole} {m['title']}")
-    return chosen
+        run.log(f"  #{m['rank']} score {m['score']:5.1f}{audience}  {m['start']:8.2f}-{m['end']:8.2f}  "
+                f"[{m.get('source', 'gemini')}]{peak}{whole} {m['title']}")
 
 
 # --------------------------------------------------------------------------- #

@@ -46,7 +46,7 @@ def modal_version() -> str:
         import modal
 
         return str(getattr(modal, "__version__", "?"))
-    except Exception:  # noqa: BLE001
+    except ImportError:
         return "?"
 
 
@@ -181,7 +181,7 @@ def limit_upload_piece_time(seconds: float) -> bool:
         with_time_limit._clipper_original = original
         http_utils._http_client_with_tls = with_time_limit
         return True
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - Modal's private API may change: run without the time limit
         log(f"Could not set an upload time limit ({type(exc).__name__}: {exc}; {_private_api_note()})")
         return False
 
@@ -201,7 +201,7 @@ def upload_context(volume, progress: UploadProgress):
                 put_concurrency=UPLOAD_PIECES_AT_ONCE)
         return modal_volume.AbstractVolumeUploadContextManager.resolve(
             version, volume.object_id, volume.client, progress_cb=progress, force=True)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - Modal's private API may change: upload without progress
         log(f"Upload progress unavailable ({type(exc).__name__}: {exc}; {_private_api_note()}); "
             "uploading without it")
         return None
@@ -211,7 +211,7 @@ def upload_batch(volume, files: list[tuple[pathlib.Path, str]], progress) -> Non
     """Upload files (local path, remote path) in ONE Modal batch with live progress, a time
     limit per piece and a stall watcher: their pieces go up together (UPLOAD_PIECES_AT_ONCE)
     and the volume is committed once. One batch per file instead cost about 5 s per file on
-    Akash's uplink (2026-11-28: 5 card images 26.6 s, 5 footage pieces 25.3 s).
+    a 4-8 Mbps uplink (2026-11-28: 5 card images 26.6 s, 5 footage pieces 25.3 s).
     Falls back to the plain `batch_upload` when Modal's internals don't fit."""
     limit_upload_piece_time(UPLOAD_PIECE_TIMEOUT_S)
     batch = upload_context(volume, progress)
@@ -446,7 +446,7 @@ class ClipSaver:
                     self.fetch([name])
                     try:
                         self.futures[name].result()
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:  # noqa: BLE001 - collected: the caller raises them together
                         errors.append(exc)
             if errors:
                 raise errors[0]
@@ -507,7 +507,7 @@ def cleanup_remote(job: Job, volume, keep_clips: bool = False) -> None:
             volume.remove_file(path, recursive=True)
         except FileNotFoundError:
             pass
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - clean-up is best effort: the next run's sweep retries
             log(f"Could not clean up remote files ({path}): {exc}")
 
 
@@ -519,7 +519,7 @@ def cancel_call_id(call_id: str) -> bool:
 
         modal.FunctionCall.from_id(call_id).cancel(terminate_containers=True)
         return True
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - offline or already gone: the next run's sweep retries
         log(f"Could not cancel Modal call {call_id}: {exc}")
         return False
 
@@ -587,7 +587,7 @@ def sweep_remote(volume, data_dir: pathlib.Path, current_job: str | None = None,
     now = time.time() if now is None else now
     try:
         entries = volume.listdir("/")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - the sweep must never stop a run
         log(f"Could not list the Modal volume for clean-up: {exc}")
         return []
     removed = []
@@ -614,14 +614,14 @@ def sweep_remote(volume, data_dir: pathlib.Path, current_job: str | None = None,
             removed.append(name)
         except FileNotFoundError:
             continue
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - the sweep must never stop a run
             log(f"Could not remove /{name} from the volume: {exc}")
             continue
         if data and (data.get("pendingSave") or cancelled):
             try:
                 job = Job(job_dir)
                 job.update(pendingSave=None, modalCallId=None, modalChildCallIds=None)
-            except Exception:  # noqa: BLE001
+            except (OSError, ValueError):   # job.json busy or unreadable: the next sweep clears it
                 pass
     if removed:
         log(f"Removed {len(removed)} leftover folder(s) from the Modal volume: {', '.join(removed)}")
