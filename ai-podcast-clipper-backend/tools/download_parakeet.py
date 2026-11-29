@@ -5,7 +5,7 @@ into the GPU image so containers start without downloading anything.
 Hugging Face rate-limits anonymous downloads from shared IPs (HTTP 429), so this
 retries with backoff and uses HF_TOKEN when the Modal secret provides one.
 
-    python download_parakeet.py /opt/parakeet-tdt-0.6b-v2
+    python tools/download_parakeet.py /opt/parakeet-tdt-0.6b-v2   # main.py runs it inside the image build
 """
 
 import os

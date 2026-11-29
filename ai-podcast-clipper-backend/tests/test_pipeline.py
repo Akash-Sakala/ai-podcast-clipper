@@ -703,6 +703,10 @@ def test_every_child_process_of_the_runner_hides_its_window(monkeypatch, tmp_pat
     import subprocess
 
     original_init = subprocess.Popen.__init__
+    # Imported before os.name is faked: a first import under "nt" would build Windows paths here.
+    import runner
+
+    assert callable(runner.main) and subprocess.Popen.__init__ is original_init   # importing it patches nothing
     monkeypatch.setattr(media.os, "name", "nt")
     seen = []
 
@@ -716,6 +720,3 @@ def test_every_child_process_of_the_runner_hides_its_window(monkeypatch, tmp_pat
     billing.modal_cli_json("billing", "rates")
     assert seen == [0x08000000, 0x08000000]
     assert subprocess.Popen.__init__ is original_init
-    import runner
-
-    assert callable(runner.main) and subprocess.Popen.__init__ is original_init   # importing it patches nothing

@@ -85,7 +85,7 @@ FONT_PATH = "/usr/share/fonts/truetype/custom/Anton-Regular.ttf"
 
 if modal.is_local():
     # `modal deploy` / `modal run`: refuse to build an image whose renders would all fail.
-    import download_weights
+    from tools import download_weights
 
     download_weights.check_before_deploy()
 
@@ -102,7 +102,7 @@ image = (modal.Image.from_registry(CUDA_BASE, add_python="3.12")
     # Bake Parakeet v2 (fp32 ONNX, ~2.5 GB) into the image; add HF_TOKEN to the
     # secret if Hugging Face rate-limits the build (HTTP 429).
     .pip_install(HF_HUB)
-    .add_local_file("download_parakeet.py", "/opt/download_parakeet.py", copy=True)
+    .add_local_file("tools/download_parakeet.py", "/opt/download_parakeet.py", copy=True)
     .run_commands(f"python /opt/download_parakeet.py {PARAKEET_DIR}",
                   secrets=[modal.Secret.from_name(SECRET_NAME)])
     .pip_install_from_requirements("requirements.txt")
@@ -149,7 +149,7 @@ def gpu_name() -> str | None:
         out = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
                              capture_output=True, text=True, timeout=20).stdout.strip()
         return out.splitlines()[0] if out else None
-    except Exception:  # noqa: BLE001
+    except (OSError, subprocess.SubprocessError):
         return None
 
 
@@ -176,7 +176,7 @@ def peak_memory_gib() -> float | None:
         kib = max(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                   resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
         return kib / 1024 / 1024
-    except Exception:  # noqa: BLE001
+    except (ImportError, OSError, ValueError):     # no `resource` module off Linux
         return None
 
 
@@ -294,7 +294,7 @@ def save_clip_to_volume(job_id: str, name: str, clip: pathlib.Path) -> None:
 
 
 class RenderWorker:
-    """Models and encoder of one render container (also used by benchmark_gpu.py)."""
+    """Models and encoder of one render container (also used by tools/benchmark_gpu.py)."""
 
     def __init__(self):
         import render
@@ -445,7 +445,7 @@ def render_in_parallel(job_id: str, clip_moments: list, words_per_clip: list, re
                 except (TimeoutError, modal.exception.TimeoutError):
                     try:
                         fractions[i] = max(fractions[i], float(progress_dict.get(f"{job_id}:clip{i}") or 0))
-                    except Exception:  # noqa: BLE001
+                    except Exception:  # noqa: BLE001 - a progress read is best effort
                         pass
                     continue
                 except Exception as exc:  # noqa: BLE001 - e.g. the container crashed
@@ -453,7 +453,7 @@ def render_in_parallel(job_id: str, clip_moments: list, words_per_clip: list, re
                     fractions[i] = 1.0
                 try:
                     on_volume[i] = collect_clip(job_id, results[i])
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001 - one clip that can't be saved must not lose the others
                     results[i] = {**results[i], "error": f"clip_{i}: could not save it ({exc})"}
                     results[i].pop("data", None)
                     on_volume[i] = False
@@ -487,7 +487,7 @@ def render_in_parallel(job_id: str, clip_moments: list, words_per_clip: list, re
     for i in range(total):
         try:
             progress_dict.pop(f"{job_id}:clip{i}")
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - a leftover progress entry is harmless (KeyError or a Dict hiccup)
             pass
     return clips, errors, usages, timings
 

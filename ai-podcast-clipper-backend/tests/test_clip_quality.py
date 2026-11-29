@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 import moments  # noqa: E402
-import rank_moments  # noqa: E402
+from tools import rank_moments  # noqa: E402
 
 
 def quiet(*_):
@@ -356,7 +356,7 @@ def test_compare_dry_run_counts_calls(tmp_path, monkeypatch, capsys):
     long_dir.mkdir()
     (long_dir / "transcript.json").write_text(json.dumps(make_words_long(900)), encoding="utf-8")
     windows = len(moments.split_windows(moments.build_lines(make_words_long(900))))
-    monkeypatch.setattr(sys, "argv", ["rank_moments.py", "--compare", str(short), str(long_dir), "--dry-run"])
+    monkeypatch.setattr(sys, "argv", ["tools/rank_moments.py", "--compare", str(short), str(long_dir), "--dry-run"])
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)                  # no key needed
     assert rank_moments.main() == 0
     out = capsys.readouterr().out
@@ -384,7 +384,8 @@ def test_compare_then_reuse_writes_html_without_calls(tmp_path, monkeypatch, cap
         raise AssertionError("--reuse must not call Gemini")
     monkeypatch.setattr(moments, "_generate_json", boom)
     out_file = tmp_path / "report.html"
-    monkeypatch.setattr(sys, "argv", ["rank_moments.py", "--compare", str(job_dir), "--reuse", "--out", str(out_file)])
+    monkeypatch.setattr(sys, "argv", ["tools/rank_moments.py", "--compare", str(job_dir), "--reuse",
+                                      "--out", str(out_file)])
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     assert rank_moments.main() == 0
     page = out_file.read_text(encoding="utf-8")

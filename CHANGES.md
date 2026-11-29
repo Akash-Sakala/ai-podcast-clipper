@@ -41,7 +41,7 @@ Forked from [Andreaswt/ai-podcast-clipper-saas](https://github.com/Andreaswt/ai-
 - A launcher and desktop shortcut (`scripts/clipper.ps1`), an installable app window, requests from other sites refused (`src/middleware.ts`), data outside OneDrive.
 
 **Tooling**
-- `benchmark_gpu.py` (GPU comparison, crop parity, clip previews), `rank_moments.py` (ranking preview and comparison), `download_weights.py` with a deploy-time weights check, a test deployment through `CLIPPER_APP`, pinned requirements, ruff and pytest, CI.
+- `tools/benchmark_gpu.py` (GPU comparison, crop parity, clip previews), `tools/rank_moments.py` (ranking preview and comparison), `tools/download_weights.py` with a deploy-time weights check, a test deployment through `CLIPPER_APP`, pinned requirements, ruff and pytest, CI.
 
 **Unchanged from upstream:** the LR-ASD model and speaker-selection rules.
 
@@ -63,7 +63,7 @@ Forked from [Andreaswt/ai-podcast-clipper-saas](https://github.com/Andreaswt/ai-
 - 2026-11-21 `feat/ui-stats-settings`: stats breakdown popovers and gliding values, per-control "Saved" feedback in settings
 - 2026-11-21 `feat/ui-clip-viewer`: full-screen clip viewer, poster cards with hover previews, neutral titles for fallback clips
 - 2026-11-21 `fix/gemini-failover`: stalls and used-up quotas go straight to the next Gemini model; 75 s request timeout
-- 2026-11-22 `feat/gemini-token-costs`: Gemini tokens and cost per call, in each video's details, the stats page and `rank_moments.py`
+- 2026-11-22 `feat/gemini-token-costs`: Gemini tokens and cost per call, in each video's details, the stats page and `tools/rank_moments.py`
 - 2026-11-22 `fix/live-sync`: the home list and a video's page stay in sync across pages and tabs; busy job files retried
 - 2026-11-22 `fix/run-timings`: a run's Modal time no longer counts the wait for the video download
 - 2026-11-22 `fix/resume-video-transfer`: Try again after a failed save keeps how the video was sent
@@ -77,3 +77,4 @@ Forked from [Andreaswt/ai-podcast-clipper-saas](https://github.com/Andreaswt/ai-
 - 2026-11-29 `feat/steady-camera`: steady virtual camera and quiet-frame framing; re-rank progress like a first run's; Windows done notifications for every run end
 - 2026-11-29 `fix/ytdlp-freshness`, `fix/ytdlp-test-clock`: yt-dlp kept current and YouTube player trouble flagged on the video page
 - 2026-11-29 `docs/crisp-docs`: README, CHANGES and advanced.md tightened; the finished UI plan archived
+- 2026-11-29 `chore/code-health`: developer tools moved to `tools/`, ranking split into stages, broad error handling narrowed or explained, runner start-up code shared

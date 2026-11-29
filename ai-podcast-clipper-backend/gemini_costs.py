@@ -14,7 +14,7 @@ Prices: https://ai.google.dev/gemini-api/docs/pricing (Standard tier, text, USD 
 them; each run stores the date it was priced with, so old runs keep their cost.
 It is an estimate: AI Studio's Billing page has the real balance.
 
-No third-party imports (runner.py and rank_moments.py use it on the laptop; it is not
+No third-party imports (runner.py and tools/rank_moments.py use it on the laptop; it is not
 bundled into the Modal image, so a price change needs no redeploy).
 """
 
@@ -149,7 +149,7 @@ def estimate(calls: list[dict] | None, when=None) -> dict | None:
 
 
 def describe(cost: dict | None, usd_inr: float | None = None) -> str:
-    """One line for logs and rank_moments.py: calls, tokens and the estimated cost."""
+    """One line for logs and tools/rank_moments.py: calls, tokens and the estimated cost."""
     if not cost:
         return "Gemini: no token counts reported"
     t = cost["tokens"]

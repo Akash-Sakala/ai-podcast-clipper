@@ -7,11 +7,11 @@ first clips on each GPU type, all clips of a GPU at once, as a real job does. Pr
 the time and the estimated cost per clip so you can pick CLIPPER_GPU.
 
     cd ai-podcast-clipper-backend
-    modal run benchmark_gpu.py --job-dir "..\\data\\jobs\\<job id>"
-    modal run benchmark_gpu.py --job-dir "..\\data\\jobs\\<job id>" --gpus "L4,A10,L40S" --clips 3
-    modal run benchmark_gpu.py --job-dir "..\\data\\jobs\\<job id>" --parity
-    modal run benchmark_gpu.py --job-dir "..\\data\\jobs\\<job id>" --parity --gpus none   # parity only
-    modal run benchmark_gpu.py --job-dir "..\\data\\jobs\\<job id>" --preview 2 --gpus none  # re-render clip_2
+    modal run tools/benchmark_gpu.py --job-dir "..\\data\\jobs\\<job id>"
+    modal run tools/benchmark_gpu.py --job-dir "..\\data\\jobs\\<job id>" --gpus "L4,A10,L40S" --clips 3
+    modal run tools/benchmark_gpu.py --job-dir "..\\data\\jobs\\<job id>" --parity
+    modal run tools/benchmark_gpu.py --job-dir "..\\data\\jobs\\<job id>" --parity --gpus none   # parity only
+    modal run tools/benchmark_gpu.py --job-dir "..\\data\\jobs\\<job id>" --preview 2 --gpus none  # re-render clip_2
 
 --parity renders the best clip on CLIPPER_GPU the old way (Columbia_test.py in its own
 process, as before this change) and the new way, each twice, and compares the crop
@@ -29,10 +29,16 @@ import json
 import pathlib
 import shutil
 import subprocess
+import sys
 import time
 
 import modal
 
+# Run as `modal run tools/benchmark_gpu.py`: the app's modules are in the backend folder above
+# (in the container this adds "/", which is harmless).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+
+# isort: split
 import costs
 import main
 import settings

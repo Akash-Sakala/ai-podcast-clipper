@@ -20,10 +20,10 @@ import pytest
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
 
-import download_weights  # noqa: E402
 import parakeet_transcriber  # noqa: E402
 import render  # noqa: E402
 from render import fast_asd  # noqa: E402
+from tools import download_weights  # noqa: E402
 
 needs_ffmpeg = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
                                   reason="needs ffmpeg and ffprobe on PATH")
@@ -144,7 +144,7 @@ def test_subtitle_alignment_enum_writes_the_same_file(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("argv, command", [
     (["/venv/bin/modal", "deploy", "main.py"], "deploy"),
-    ([r"C:\venv\Scripts\modal.exe", "run", "benchmark_gpu.py"], "run"),
+    ([r"C:\venv\Scripts\modal.exe", "run", "tools/benchmark_gpu.py"], "run"),
     (["/py/lib/site-packages/modal/__main__.py", "--env", "deploy"], "deploy"),
     (["-c"], None), (["/venv/bin/pytest", "tests"], None), ([], None)])
 def test_modal_cli_command(argv, command):

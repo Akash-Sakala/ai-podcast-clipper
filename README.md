@@ -84,7 +84,7 @@ pip install -r requirements-local.txt
 Copy-Item .env.example .env
 
 pip install gdown
-python download_weights.py          # face-detector weights (about 90 MB), checked by SHA-256
+python tools/download_weights.py          # face-detector weights (about 90 MB), checked by SHA-256
 
 modal setup
 modal secret create ai-podcast-clipper-secret GEMINI_API_KEY=<your key> HF_TOKEN=<optional token>
@@ -141,7 +141,7 @@ cd ..\ai-podcast-clipper-frontend
 npx tsc --noEmit; npm run lint; npm run format:check; npm run build
 ```
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs both on every push. The backend folder is flat on purpose: Modal bundles modules by name. What changed from the original project: [CHANGES.md](CHANGES.md). An editable version of the diagram: [docs/architecture.excalidraw](docs/architecture.excalidraw) (open it at [excalidraw.com](https://excalidraw.com)).
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs both on every push. The backend's modules sit flat on purpose (Modal bundles them by name); developer tools live in `ai-podcast-clipper-backend/tools/`. What changed from the original project: [CHANGES.md](CHANGES.md). An editable version of the diagram: [docs/architecture.excalidraw](docs/architecture.excalidraw) (open it at [excalidraw.com](https://excalidraw.com)).
 
 ## Credits & license
 
