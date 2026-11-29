@@ -12,6 +12,7 @@ Standard library only at import time; yt-dlp is imported when a download starts.
 from __future__ import annotations
 
 import pathlib
+import sys
 import time
 from collections.abc import Callable
 
@@ -30,6 +31,59 @@ FORMAT_SORT = ("res", "fps:30")
 # Phrases in yt-dlp errors that mean YouTube refused this computer or IP address,
 # rather than the video being unavailable.
 BLOCKED_HINTS = ("not a bot", "sign in to confirm", "http error 429", "too many requests")
+
+
+# Phrases in yt-dlp warnings that mean YouTube changed its player and this yt-dlp can't fully
+# read it: formats go missing (often only the m3u8 streams are left) or none are found.
+PLAYER_HINTS = ("no video formats found", "formats may be missing", "challenge solving failed",
+                "solving n challenge", "signature solving failed", "signature extraction failed")
+
+# yt-dlp warnings about YouTube's player seen by this process since player_trouble() last
+# cleared them (YtdlpLog adds them).
+_PLAYER_WARNINGS: list[str] = []
+
+
+class YtdlpLog:
+    """yt-dlp's logger: prints what yt-dlp prints on its own (so runner.log reads the same)
+    and notes the warnings that say YouTube's player could not be read."""
+
+    def debug(self, message: str) -> None:
+        if not message.startswith("[debug] "):      # yt-dlp sends its normal output here
+            print(message, flush=True)
+
+    def info(self, message: str) -> None:
+        print(message, flush=True)
+
+    def warning(self, message: str) -> None:
+        print(f"WARNING: {message}", file=sys.stderr, flush=True)
+        if is_player_trouble(message):
+            _PLAYER_WARNINGS.append(message)
+
+    def error(self, message: str) -> None:
+        print(message, file=sys.stderr, flush=True)
+        if is_player_trouble(message):
+            _PLAYER_WARNINGS.append(message)
+
+
+def is_player_trouble(message: str | None) -> bool:
+    text = (message or "").lower()
+    return any(hint in text for hint in PLAYER_HINTS)
+
+
+def player_trouble(clear: bool = True) -> str | None:
+    """The telling player warning yt-dlp gave since the last call (one line), or None: the one
+    that says what it cost (no formats, formats missing) before the solver's own details."""
+    def rank(message: str) -> int:
+        text = message.lower()
+        return next((i for i, hint in enumerate(PLAYER_HINTS) if hint in text), len(PLAYER_HINTS))
+
+    first = min(_PLAYER_WARNINGS, key=rank) if _PLAYER_WARNINGS else None
+    if clear:
+        _PLAYER_WARNINGS.clear()
+    if first is None:
+        return None
+    lines = [line.strip() for line in first.splitlines() if line.strip()]
+    return " ".join(lines)[:300]
 
 
 def backoff(attempt: int) -> float:
@@ -87,6 +141,7 @@ def ydl_options(out_dir: pathlib.Path, *, ffmpeg_location: str | None = None,
         "socket_timeout": 30,
         # Resume the .part file a failed attempt left behind.
         "continuedl": True,
+        "logger": YtdlpLog(),
     }
     if ipv4:
         options["source_address"] = "0.0.0.0"

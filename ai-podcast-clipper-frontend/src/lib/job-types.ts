@@ -346,6 +346,21 @@ export type Job = {
   meta?: { channel?: string | null; duration?: number | null } | null;
   /** Most replayed graph and SponsorBlock segments (YouTube jobs; left out of job lists). */
   replay?: JobReplay | null;
+  /** Set by the runner when yt-dlp couldn't fully read YouTube's player for this video's
+   *  download (formats missing, or none); cleared by a later download that could. */
+  youtubeTrouble?: YoutubeTrouble | null;
+};
+
+export type YoutubeTrouble = {
+  /** yt-dlp's warning, one line. */
+  warning: string;
+  /** The download failed on it (no formats left). */
+  failed: boolean;
+  /** The downloaded video's height in pixels, when it came down. */
+  height: number | null;
+  format: string | null;
+  ytdlp: string | null;
+  at: string;
 };
 
 export const ACTIVE_STATUSES: JobStatus[] = [

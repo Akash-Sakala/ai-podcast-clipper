@@ -12,6 +12,7 @@ import traceback
 import replay
 import settings
 import videostore
+import ytdlp_update
 from billing import job_cost, refresh_modal_bill
 from clipper_names import JOBS_VOLUME
 from clipsets import (  # noqa: F401 - swap_in_new_clips and apply_comparison are used through pipeline
@@ -297,7 +298,8 @@ def finish_cleanup(job: Job, volume, keep_remote: bool) -> None:
 
 def start_run(job: Job, volume, keep_remote: bool) -> None:
     """Start of every run: note --keep-remote (the sweep then waits a day before removing the
-    folder), stop a previous attempt still on Modal, sweep the volume, clear old downloads."""
+    folder), stop a previous attempt still on Modal, sweep the volume, clear old downloads,
+    and (YouTube) update yt-dlp when a check is due (ytdlp_update.py)."""
     if keep_remote or "keepRemote" in job.data:
         job.update(keepRemote=True if keep_remote else None)
     cancel_stale_call(job)
@@ -305,6 +307,8 @@ def start_run(job: Job, volume, keep_remote: bool) -> None:
     clear_old_downloads()
     videostore.cleanup(job.dir.parent.parent, current_job=job.id)
     videostore.write_status(job.dir.parent.parent)
+    if job.data.get("source") == "youtube":
+        ytdlp_update.before_youtube_run(job)      # before anything imports yt-dlp
 
 
 def stopped(job: Job, failed_stage: str, keep_clips: bool) -> None:

@@ -15,6 +15,7 @@ Forked from [Andreaswt/ai-podcast-clipper-saas](https://github.com/Andreaswt/ai-
 - Re-rank (reuses the saved transcript and the kept video, then compares the new clips with the previous ones so you keep the best of both, clip by clip), Try again (resumes downloads, reuses the transcript, downloads clips kept on Modal), and a ZIP of all clips.
 - Most replayed hotspots and SponsorBlock filtering for YouTube videos; the final score blends Gemini (60%) with the audience (40%).
 - A run ledger (`data/stats/runs.jsonl`), the stats page (Modal's monthly bill, cost and time per stage, runs, the month's Gemini spend) and rupee costs at the rate of the day a run finished. Each Gemini call's token counts are kept and priced at Google's list prices (`gemini_costs.py`), so a run's cost is Modal plus Gemini; `rank_moments.py` prints the same estimate.
+- yt-dlp kept current (`ytdlp_update.py`): before a YouTube run the runner upgrades it with pip once a day, sooner after YouTube changed its player, never while another video runs and never failing the run (`YTDLP_AUTO_UPDATE`). A download where yt-dlp couldn't fully read the player gets a note on the video page with the resolution it came down at; Settings shows the yt-dlp version and when it was checked.
 - Tooling: `benchmark_gpu.py` (GPU comparison, crop parity, clip previews), `rank_moments.py`, `download_weights.py` with a deploy-time weights check, `clipper_names.py` (a test deployment through `CLIPPER_APP`), pinned requirements, `pyproject.toml` (ruff, pytest), CI.
 
 **Changed in the GPU backend (`main.py`)**

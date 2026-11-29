@@ -10,7 +10,8 @@ import downloader
 import replay
 import settings
 import videostore
-from jobstore import Job, apply_meta, log, set_progress
+import ytdlp_update
+from jobstore import Job, apply_meta, log, now_iso, set_progress
 
 DOWNLOADS_DIR = pathlib.Path(tempfile.gettempdir()) / "ai-podcast-clipper"   # outside OneDrive
 
@@ -148,10 +149,15 @@ def download_youtube(job: Job, attempts: int = 3, on_progress=None, audio_format
         log(f"Download attempt {attempt} failed ({exc}); resuming in {10 * attempt}s")
         job.update(message=f"Downloading from YouTube (retry {attempt}/{total - 1})")
 
-    info = downloader.download(url, folder, attempts=attempts, ffmpeg_location=imageio_ffmpeg.get_ffmpeg_exe(),
-                               cookies_browser=cookies["browser"], cookies_file=cookies["file"],
-                               on_progress=progress, on_retry=retry, ipv4=settings.YOUTUBE_IPV4,
-                               audio_format=audio_format)
+    try:
+        info = downloader.download(url, folder, attempts=attempts, ffmpeg_location=imageio_ffmpeg.get_ffmpeg_exe(),
+                                   cookies_browser=cookies["browser"], cookies_file=cookies["file"],
+                                   on_progress=progress, on_retry=retry, ipv4=settings.YOUTUBE_IPV4,
+                                   audio_format=audio_format)
+    except Exception as exc:
+        note_player_trouble(job, None, failure=str(exc))
+        raise
+    note_player_trouble(job, info)
     apply_meta(job, downloader.video_meta(info))
     log(f"Downloaded: {job.data['title']} (YouTube language: {info.get('language') or 'unknown'}, "
         f"formats {info.get('format_id') or '?'})")
@@ -171,13 +177,42 @@ def download_youtube_audio(job: Job, on_progress=None) -> tuple[pathlib.Path, st
     shutil.rmtree(folder, ignore_errors=True)
     cookies = youtube_cookies()
     log(f"Downloading the audio of {job.data['youtubeUrl']}")
-    path, format_id, info = downloader.download_audio(
-        job.data["youtubeUrl"], folder, ffmpeg_location=imageio_ffmpeg.get_ffmpeg_exe(),
-        cookies_browser=cookies["browser"], cookies_file=cookies["file"], ipv4=settings.YOUTUBE_IPV4,
-        on_progress=on_progress)
+    try:
+        path, format_id, info = downloader.download_audio(
+            job.data["youtubeUrl"], folder, ffmpeg_location=imageio_ffmpeg.get_ffmpeg_exe(),
+            cookies_browser=cookies["browser"], cookies_file=cookies["file"], ipv4=settings.YOUTUBE_IPV4,
+            on_progress=on_progress)
+    except Exception as exc:
+        if downloader.is_player_trouble(str(exc)) or downloader.player_trouble(clear=False):
+            ytdlp_update.mark_trouble(downloader.player_trouble(clear=False) or str(exc), failed=True)
+        raise
     apply_meta(job, downloader.video_meta(info))
     log(f"Downloaded the audio (format {format_id}, {path.stat().st_size / 1024 / 1024:.1f} MB)")
     return path, format_id
+
+
+def note_player_trouble(job: Job, info: dict | None, failure: str | None = None) -> None:
+    """After the video download: record in job.json whether yt-dlp could fully read YouTube's
+    player (the video page shows "youtubeTrouble"), and have the next run check for a newer
+    yt-dlp sooner when it couldn't (ytdlp_update.mark_trouble). The audio download's warnings
+    of the same run count too. A download that read the player fine clears the note."""
+    warning = downloader.player_trouble()
+    if failure is not None and not warning and downloader.is_player_trouble(failure):
+        warning = " ".join(failure.split())[:300]
+    if not warning:
+        if failure is None:
+            if job.data.get("youtubeTrouble"):
+                job.update(youtubeTrouble=None)
+            ytdlp_update.clear_trouble()
+        return
+    info = info or {}
+    record = {"warning": warning, "failed": failure is not None, "height": info.get("height"),
+              "format": info.get("format_id"), "ytdlp": ytdlp_update.installed_version(), "at": now_iso()}
+    job.update(youtubeTrouble=record)
+    ytdlp_update.mark_trouble(warning, failed=failure is not None)
+    got = f"; got {record['height']}p (formats {record['format']})" if record["height"] else ""
+    log(f"YouTube's player could not be fully read by yt-dlp {record['ytdlp']}{got}. "
+        "The next run checks for a newer yt-dlp.")
 
 
 def graph_from_download(job: Job, info: dict | None) -> None:

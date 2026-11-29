@@ -14,6 +14,8 @@ import {
 } from "~/lib/settings-types";
 import { cn } from "~/lib/utils";
 import type { KeptVideos } from "~/lib/video-store";
+import type { YtdlpStatus } from "~/lib/ytdlp-status";
+import { RelativeTime } from "./relative-time";
 import { PERMISSION_EVENT, showNotification } from "./run-signal-effects";
 import { Segmented } from "./ui/segmented";
 
@@ -56,11 +58,14 @@ export function SettingsPage({
   initialSettings,
   rate,
   initialKept,
+  ytdlp,
   desktopNotifications = false,
 }: {
   initialSettings: AppSettings;
   rate: UsdInr | null;
   initialKept: KeptVideos;
+  /** The runner's last yt-dlp check (lib/ytdlp-status.ts). */
+  ytdlp?: YtdlpStatus;
   /** "Video done" notifications come from Windows (runner.ts), not the browser. */
   desktopNotifications?: boolean;
 }) {
@@ -306,8 +311,9 @@ export function SettingsPage({
         </Row>
       </Group>
 
-      <Group title="Storage">
+      <Group title="This laptop">
         <KeptVideosRow initial={initialKept} />
+        {ytdlp && <YtdlpRow status={ytdlp} />}
       </Group>
 
       <div className="text-muted-foreground flex items-center justify-end px-1 text-sm">
@@ -507,8 +513,8 @@ function Row({
   status,
 }: {
   title: string;
-  description: string;
-  children: React.ReactNode;
+  description: React.ReactNode;
+  children?: React.ReactNode;
   muted?: boolean;
   stackOnPhone?: boolean;
   /** Gives the description the id `<id>-description`, for aria-describedby. */
@@ -739,6 +745,37 @@ function keptText(kept: KeptVideos) {
   const count = kept.count === 1 ? "1 video" : `${kept.count} videos`;
   const cap = kept.maxGb > 0 ? ` of ${kept.maxGb} GB` : "";
   return `${count}, ${formatSize(kept.bytes)}${cap}. ${rule}`;
+}
+
+/** yt-dlp, which downloads YouTube videos: the version and when the runner last checked. */
+function YtdlpRow({ status }: { status: YtdlpStatus }) {
+  const rule =
+    "Checked before a YouTube video once a day, or sooner after YouTube changes its player.";
+  let description: React.ReactNode;
+  if (!status.known || !status.checkedAt) {
+    description = `Downloads YouTube videos. ${rule}`;
+  } else {
+    description = (
+      <>
+        Version {status.version ?? "unknown"}, checked{" "}
+        <RelativeTime iso={status.checkedAt} />
+        {status.updatedAt && status.previous && (
+          <>
+            {" "}
+            (updated from {status.previous}{" "}
+            <RelativeTime iso={status.updatedAt} />)
+          </>
+        )}
+        .{" "}
+        {!status.ok &&
+          "The last check couldn't finish; the next YouTube video tries again. "}
+        {status.troubleSince
+          ? "YouTube changed its player and this version can't fully read it yet; the next video checks for a fix."
+          : rule}
+      </>
+    );
+  }
+  return <Row title="YouTube downloader" description={description} />;
 }
 
 function KeptVideosRow({ initial }: { initial: KeptVideos }) {

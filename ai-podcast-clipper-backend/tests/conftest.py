@@ -1,4 +1,4 @@
-"""Shared test setup: no test may reach YouTube or SponsorBlock, kept videos
+"""Shared test setup: no test may reach YouTube or SponsorBlock or run pip, kept videos
 (videostore.py) go to a temporary folder, never the real home directory, and the
 ranking settings are the code's defaults whatever the developer's .env says."""
 
@@ -18,9 +18,11 @@ os.environ.update({"CLIP_MIN_SECONDS": "30", "CLIP_MAX_SECONDS": "120", "CLIP_GR
                    "MIN_CLIPS": "3", "SCORE_PROFILE": "value",
                    "GEMINI_TIMEOUT_SECONDS": "75", "RANKING_TIME_LIMIT_SECONDS": "240"})
 
+import downloader  # noqa: E402
 import replay  # noqa: E402
 import settings  # noqa: E402
 import youtube  # noqa: E402
+import ytdlp_update  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -36,6 +38,16 @@ def no_network_signals(monkeypatch):
 
     monkeypatch.setattr(replay, "fetch_youtube", offline)
     monkeypatch.setattr(urllib.request, "urlopen", offline)   # SponsorBlock
+
+
+@pytest.fixture(autouse=True)
+def no_ytdlp_updates(monkeypatch, tmp_path_factory):
+    """No test runs pip: yt-dlp updates are off and their status file is a temp file."""
+    folder = tmp_path_factory.mktemp("ytdlp-update")
+    monkeypatch.setenv("YTDLP_AUTO_UPDATE", "off")
+    monkeypatch.setattr(ytdlp_update, "status_file", lambda: folder / "ytdlp-update.json")
+    monkeypatch.setattr(ytdlp_update, "lock_file", lambda: folder / "ytdlp-update.lock")
+    downloader._PLAYER_WARNINGS.clear()
 
 
 @pytest.fixture(autouse=True)
