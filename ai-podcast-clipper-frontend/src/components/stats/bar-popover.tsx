@@ -87,7 +87,7 @@ export function BarPopover({
           if (e.currentTarget.matches(":focus-visible")) show();
         }}
         onBlur={(e) => {
-          if (!root.current?.contains(e.relatedTarget as Node | null)) close();
+          if (!root.current?.contains(e.relatedTarget)) close();
         }}
         onClick={() => {
           if (open && pinned.current) return close();

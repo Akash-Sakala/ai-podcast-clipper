@@ -1,11 +1,12 @@
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { fingerprintFile } from "~/lib/fingerprint";
 import { jobsChanged } from "~/lib/job-sync";
 import { uploadVideo } from "~/lib/upload";
 import { parseYoutubeLink } from "~/lib/youtube";
 import type { Duplicate } from "./duplicate-notice";
+import { useLatest } from "~/lib/use-latest";
 
 type Pending = { kind: "url"; url: string } | { kind: "file"; file: File };
 
@@ -20,6 +21,8 @@ export type UploadState = {
   loaded: number;
   total: number;
   startedAt: number;
+  /** When `loaded` was reported (the speed is worked out from these two times). */
+  at: number;
 };
 
 async function findDuplicate(query: {
@@ -74,8 +77,7 @@ export function useAddVideo(onCreated: () => Promise<void>) {
 
   // A link typed or pasted is looked up in the background. A link changed away from a
   // duplicate's link drops that notice.
-  const duplicateRef = useRef(duplicate);
-  duplicateRef.current = duplicate;
+  const duplicateRef = useLatest(duplicate);
   useEffect(() => {
     const shown = duplicateRef.current;
     if (shown?.pending.kind === "url" && shown.pending.url !== value)
@@ -93,7 +95,7 @@ export function useAddVideo(onCreated: () => Promise<void>) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [value]);
+  }, [value, duplicateRef]);
 
   /** Uploads a new video, or (rerankJobId) the same video again to re-rank its job. */
   const startUpload = async (file: File, rerankJobId?: string) => {
@@ -104,6 +106,7 @@ export function useAddVideo(onCreated: () => Promise<void>) {
       loaded,
       total: file.size,
       startedAt,
+      at: Date.now(),
     });
     setUpload(state(0, 0));
     try {

@@ -42,8 +42,9 @@ function spawnRunner(
     onEnd?.(ok, error);
   };
   try {
+    // turbopackIgnore: the backend's Python is outside the app's own files.
     const child = spawn(
-      runnerInterpreter(),
+      /*turbopackIgnore: true*/ runnerInterpreter(),
       [path.join(BACKEND_DIR, "runner.py"), ...args],
       {
         cwd: BACKEND_DIR,
@@ -69,7 +70,7 @@ function spawnRunner(
 const missingPython = `Python not found at ${RUNNER_PYTHON}. Create the backend venv or set RUNNER_PYTHON in .env`;
 
 /** Whether the backend Python environment is there to run runner.py. */
-const haveRunner = () => fs.existsSync(RUNNER_PYTHON);
+const haveRunner = () => fs.existsSync(/*turbopackIgnore: true*/ RUNNER_PYTHON);
 
 /**
  * `runner.py --job-dir <job dir> <args>` in the background, its output appended to the

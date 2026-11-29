@@ -21,13 +21,14 @@ export async function readLedger(file = LEDGER_FILE): Promise<LedgerRun[]> {
   let text: string;
   let stat: { mtimeMs: number; size: number };
   try {
-    const found = await fsp.stat(file);
+    // turbopackIgnore: the ledger is in the data folder, outside the app's own files.
+    const found = await fsp.stat(/*turbopackIgnore: true*/ file);
     stat = { mtimeMs: found.mtimeMs, size: found.size };
     const hit = cache.get(file);
-    if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) {
+    if (hit?.mtimeMs === stat.mtimeMs && hit.size === stat.size) {
       return hit.runs;
     }
-    text = await fsp.readFile(file, "utf8");
+    text = await fsp.readFile(/*turbopackIgnore: true*/ file, "utf8");
   } catch {
     return [];
   }

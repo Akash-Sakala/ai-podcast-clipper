@@ -12,8 +12,8 @@ function megabytes(bytes: number) {
  * and place), with the bytes sent and the time left once the speed is known.
  */
 export function UploadProgress({ upload }: { upload: UploadState }) {
-  const { name, percent, loaded, total, startedAt } = upload;
-  const seconds = (Date.now() - startedAt) / 1000;
+  const { name, percent, loaded, total, startedAt, at } = upload;
+  const seconds = (at - startedAt) / 1000;
   // The speed is only trusted after a few seconds and a few megabytes.
   const rate = seconds > 3 && loaded > 4 * 1024 ** 2 ? loaded / seconds : null;
   const left = rate ? (total - loaded) / rate : null;

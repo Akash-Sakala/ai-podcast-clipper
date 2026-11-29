@@ -270,8 +270,7 @@ export function computeStats(
       };
     });
 
-  const bill =
-    options.bill && options.bill.month === thisMonth ? options.bill : null;
+  const bill = options.bill?.month === thisMonth ? options.bill : null;
   const todayMoney = (usd: number): Money => ({
     usd,
     inr: num(today?.rate) === null ? null : usd * today!.rate,

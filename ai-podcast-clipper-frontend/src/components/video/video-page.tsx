@@ -10,7 +10,6 @@ import {
   Trash2,
   Upload,
   X,
-  Youtube,
 } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import Link from "next/link";
@@ -51,6 +50,35 @@ import { Notice } from "./notice";
 import { FailedRail, ProgressStrip } from "./progress-strip";
 import { finishedClips, readyText, RunFinished } from "./run-finished";
 import { useJobActions } from "./use-job-actions";
+import { YouTubeIcon } from "../youtube-icon";
+
+type FinishedRun = { clips: number; seconds: number | null; fresh: boolean };
+
+/** The banner for a run that just ended ("5 clips ready in 6 min 12 s"), or null (none). */
+function finishedRunOf(job: Job): FinishedRun | null {
+  // A re-rank that made no new set next to earlier clips: the page stays as it was.
+  if (rerankOutcome(job) && job.clips.length) return null;
+  const result = finishedClips(job);
+  if (!result) return null;
+  const total = job.timings?.total;
+  return { ...result, seconds: typeof total === "number" ? total : null };
+}
+
+/** The toast for a run that just ended, in the same words as its banner. */
+function toastRunEnd(job: Job) {
+  const id = `finished-${job.id}`;
+  const outcome = rerankOutcome(job);
+  if (outcome && job.clips.length) {
+    const kept = "Your previous clips are kept.";
+    if (outcome === "failed")
+      toast.error("The re-rank failed", { id, description: kept });
+    else
+      toast("No new clips came out of the re-rank", { id, description: kept });
+    return;
+  }
+  const result = finishedClips(job);
+  if (result) toast.success(readyText(result.clips, result.fresh), { id });
+}
 
 export function VideoPage({
   initialJob,
@@ -73,55 +101,27 @@ export function VideoPage({
   // A run that ends while the page is open (a first run or a re-rank): the strip turns
   // into "5 clips ready in 6 min 12 s" (a re-rank next to earlier clips: "5 new clips
   // ready"), with a toast that says the same.
-  const [finishedRun, setFinishedRun] = useState<{
-    clips: number;
-    seconds: number | null;
-    fresh: boolean;
-  } | null>(null);
-  const wasActive = useRef(active);
+  const [finishedRun, setFinishedRun] = useState<FinishedRun | null>(null);
+  // Cancel and Delete each ask once, in place, before they act.
+  const [asking, setAsking] = useState<"cancel" | "delete" | null>(null);
+  // React's "adjust state when a value changes", in render: a run that just ended shows
+  // its banner (and drops a Cancel question still open), a new run removes the last banner.
+  const [wasActive, setWasActive] = useState(active);
+  if (wasActive !== active) {
+    setWasActive(active);
+    setFinishedRun(active ? null : finishedRunOf(job));
+    if (!active && asking === "cancel") setAsking(null);
+  }
+  // The toast for that ending (a side effect, so in an effect).
+  const toastedFor = useRef(active);
   useEffect(() => {
-    const before = wasActive.current;
-    wasActive.current = active;
-    if (!before || active) return;
-    const outcome = rerankOutcome(job);
-    if (outcome && job.clips.length) {
-      // A re-rank that made no new set: the page stays as it was, and says why.
-      const kept = "Your previous clips are kept.";
-      if (outcome === "failed")
-        toast.error("The re-rank failed", {
-          id: `finished-${job.id}`,
-          description: kept,
-        });
-      else
-        toast("No new clips came out of the re-rank", {
-          id: `finished-${job.id}`,
-          description: kept,
-        });
-      return;
-    }
-    const result = finishedClips(job);
-    if (!result) return;
-    const total = job.timings?.total;
-    setFinishedRun({
-      ...result,
-      seconds: typeof total === "number" ? total : null,
-    });
-    toast.success(readyText(result.clips, result.fresh), {
-      id: `finished-${job.id}`,
-    });
+    const before = toastedFor.current;
+    toastedFor.current = active;
+    if (before && !active) toastRunEnd(job);
   }, [active, job]);
-  // A new run starts: the last one's banner goes.
-  useEffect(() => {
-    if (active) setFinishedRun(null);
-  }, [active]);
 
   const { busy, rerank, retry, renderAgain, cancel, remove } = useJobActions();
   const isBusy = busy === job.id;
-  // Cancel and Delete each ask once, in place, before they act.
-  const [asking, setAsking] = useState<"cancel" | "delete" | null>(null);
-  useEffect(() => {
-    if (!active && asking === "cancel") setAsking(null);
-  }, [active, asking]);
   const saving = job.progress?.stage === "saving";
   // Parts that rarely change keep their identity between polls, so the clip cards
   // and the replay wave (memoised) don't re-render while only the progress moves.
@@ -260,7 +260,7 @@ export function VideoPage({
             </h1>
             <p className="text-muted-foreground mt-2 flex items-center gap-1.5 text-sm">
               {job.source === "youtube" ? (
-                <Youtube className="size-3.5" aria-label="From YouTube" />
+                <YouTubeIcon className="size-3.5" aria-label="From YouTube" />
               ) : (
                 <Upload className="size-3.5" aria-label="Uploaded" />
               )}

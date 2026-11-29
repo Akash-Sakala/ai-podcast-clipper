@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
+import { useLatest } from "./use-latest";
 
 /**
  * Keeps data fresh from a JSON endpoint:
@@ -30,8 +31,7 @@ export function usePolling<T>({
 }) {
   const etag = useRef<{ url: string; value: string } | null>(null);
   const latest = useRef(0);
-  const handler = useRef(onData);
-  handler.current = onData;
+  const handler = useLatest(onData);
 
   const inFlight = useRef(0);
 
@@ -59,7 +59,7 @@ export function usePolling<T>({
         inFlight.current -= 1;
       }
     },
-    [url],
+    [url, handler],
   );
 
   // A new address (for example another period) is fetched immediately, not at the next tick.

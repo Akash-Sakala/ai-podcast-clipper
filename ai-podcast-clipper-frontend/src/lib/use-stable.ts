@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useState } from "react";
 
 /**
  * Returns the previous reference while `value` is deeply equal to it (compared as
@@ -8,12 +8,11 @@ import { useRef } from "react";
  * referentially stable so memoised children skip re-rendering.
  */
 export function useStable<T>(value: T): T {
-  const ref = useRef(value);
-  if (
-    ref.current !== value &&
-    JSON.stringify(ref.current) !== JSON.stringify(value)
-  ) {
-    ref.current = value;
+  const [stable, setStable] = useState(value);
+  // React's "adjust state while rendering": a changed value is taken at once, in this render.
+  if (stable !== value && JSON.stringify(stable) !== JSON.stringify(value)) {
+    setStable(value);
+    return value;
   }
-  return ref.current;
+  return stable;
 }

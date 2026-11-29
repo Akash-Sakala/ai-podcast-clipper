@@ -75,10 +75,7 @@ export async function noteClient(report: ClientReport, now = Date.now()) {
       notify: report.notify,
       focus: report.focus,
     });
-    changed =
-      !before ||
-      before.notify !== report.notify ||
-      before.focus !== report.focus;
+    changed = before?.notify !== report.notify || before.focus !== report.focus;
   }
   for (const [id, client] of state.clients)
     if (now - client.seen > FORGET_MS) {

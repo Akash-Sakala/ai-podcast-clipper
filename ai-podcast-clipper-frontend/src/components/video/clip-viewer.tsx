@@ -34,6 +34,8 @@ import {
   ScoreDetails,
 } from "../clip-details";
 import { PostPanel, usePostDraft } from "./post-panel";
+import { useLatest } from "~/lib/use-latest";
+import { useMounted } from "~/lib/use-mounted";
 
 /** "main": the clips on the page (or the previous set in a comparison); "new": a re-rank's new set. */
 export type ViewerList = "main" | "new";
@@ -111,8 +113,7 @@ export function ClipViewerProvider({
 }) {
   const [open, setOpen] = useState<Open | null>(null);
   // The viewer lives in a portal on <body>, made after the page has hydrated.
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const mounted = useMounted();
   /** The viewer added a history entry, so closing goes Back instead of replacing. */
   const pushed = useRef(false);
   /** What had focus before the viewer opened, to give it back. */
@@ -346,7 +347,7 @@ function ClipViewer({
   }, []);
 
   // Keyboard: move, play, mute, close; Tab stays inside the viewer.
-  const latest = useRef({
+  const latest = useLatest({
     onGo,
     onClose,
     toggle,
@@ -355,15 +356,6 @@ function ClipViewer({
     hasNext,
     hasPrevious,
   });
-  latest.current = {
-    onGo,
-    onClose,
-    toggle,
-    toggleMute,
-    index,
-    hasNext,
-    hasPrevious,
-  };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const k = latest.current;
@@ -411,7 +403,7 @@ function ClipViewer({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [latest]);
 
   // A phone: swipe up for the next clip, down for the previous one; a tap plays or pauses.
   const touch = useRef<{ y: number; x: number } | null>(null);

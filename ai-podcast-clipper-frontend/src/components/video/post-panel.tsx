@@ -15,6 +15,7 @@ import {
   type PostDraft,
 } from "~/lib/post-text";
 import { cn } from "~/lib/utils";
+import { useLatest } from "~/lib/use-latest";
 
 /** Typing stops for this long before the text is saved. */
 const SAVE_DELAY_MS = 800;
@@ -64,12 +65,11 @@ export function usePostDraft({
   const timer = useRef<number | undefined>(undefined);
   const savedTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(savedTimer.current), []);
-  const current = useRef(clip);
-  current.current = clip;
+  const clipRef = useLatest(clip);
 
   const send = useCallback(
     async ({ clip: name, change }: Pending) => {
-      const mine = name === current.current;
+      const mine = name === clipRef.current;
       if (mine) setState("saving");
       try {
         const response = await fetch(
@@ -87,7 +87,7 @@ export function usePostDraft({
           throw new Error(body.error ?? `HTTP ${response.status}`);
         }
         failed.current = null;
-        if (name === current.current) {
+        if (name === clipRef.current) {
           setState("saved");
           window.clearTimeout(savedTimer.current);
           savedTimer.current = window.setTimeout(
@@ -98,14 +98,14 @@ export function usePostDraft({
         void jobsChanged(jobId);
       } catch (error) {
         failed.current = { clip: name, change };
-        if (name === current.current) setState("error");
+        if (name === clipRef.current) setState("error");
         else
           toast.error(
             `Couldn't save the post text: ${(error as Error).message}`,
           );
       }
     },
-    [jobId],
+    [jobId, clipRef],
   );
 
   const flush = useCallback(() => {

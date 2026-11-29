@@ -98,8 +98,7 @@ export async function readModalBill(): Promise<{
   const bill = await readBill();
   const month = new Date().toISOString().slice(0, 7);
   const stale =
-    !bill ||
-    bill.month !== month ||
+    bill?.month !== month ||
     Date.now() - new Date(bill.fetchedAt).getTime() > MAX_AGE_MS;
   if (stale && !running()) {
     const attempts = await readAttempts();
@@ -107,7 +106,7 @@ export async function readModalBill(): Promise<{
       await startRefresh(attempts.failures);
   }
   return {
-    bill: bill && bill.month === month ? bill : null,
+    bill: bill?.month === month ? bill : null,
     refreshing: running(),
   };
 }

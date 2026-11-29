@@ -60,9 +60,7 @@ export function RunSignalEffects() {
   // Ends the "Clips ready" title once its 30 s are up.
   useEffect(() => {
     if (!finished) return;
-    setNow(Date.now());
-    const left = finished.at + FINISHED_FOR_MS - Date.now();
-    if (left <= 0) return;
+    const left = Math.max(0, finished.at + FINISHED_FOR_MS - Date.now());
     const timer = window.setTimeout(() => setNow(Date.now()), left + 50);
     return () => window.clearTimeout(timer);
   }, [finished]);

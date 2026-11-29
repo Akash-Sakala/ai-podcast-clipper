@@ -2,7 +2,7 @@
 
 Local Next.js app for the podcast clipper. No accounts, payments or database:
 
-- each video is a job folder under `../data/jobs/`;
+- each video is a job folder under `%LOCALAPPDATA%\ai-podcast-clipper\data\jobs\` (`DATA_DIR` overrides it);
 - `../ai-podcast-clipper-backend/runner.py` processes it on Modal.
 
 ```powershell
@@ -26,11 +26,11 @@ The app listens on 127.0.0.1 only. See the main [README](../README.md) for full 
 | `src/app/api/jobs/...`                                                                                     | List and create jobs; get or delete one; cancel; re-rank (takes the MP4 again for an upload); retry; duplicate check |
 | `src/app/api/media/[jobId]/...`                                                                            | Clips and posters (seeking, caching), ZIP of all clips, video cover                                                  |
 | `src/lib/job-store.ts`, `stale-jobs.ts`, `jobs.ts`, `runner.ts`, `paths.ts`                                | Job folders, stale-runner detection, starting `runner.py`                                                            |
-| `src/middleware.ts`, `src/app/manifest.ts`                                                                 | Answers only on this computer and refuses changes from other sites; makes the app installable                        |
+| `src/proxy.ts`, `src/app/manifest.ts`                                                                      | Answers only on this computer and refuses changes from other sites; makes the app installable                        |
 | `src/lib/duplicates.ts`, `fingerprint.ts`, `youtube.ts`                                                    | Duplicate detection: upload fingerprint and YouTube video ID                                                         |
 | `src/lib/format.ts`, `job-types.ts`                                                                        | Display text (progress steps, durations, cost) and the `job.json` types                                              |
 | `src/lib/ledger.ts`, `stats.ts`, `stats-math.ts`, `stats-types.ts`, `stats-server.ts`, `src/app/api/stats` | Stats worked out from the run ledger `data/stats/runs.jsonl` (kept when a video is deleted)                          |
 | `src/lib/modal-bill.ts`, `fx.ts`, `app-settings.ts`, `settings-types.ts`                                   | Modal's monthly bill, the USD to INR rate (read from cache, refreshed in the background), the settings file          |
-| `src/lib/use-polling.ts`, `upload.ts`                                                                      | Polling with ETag/304 that pauses in hidden tabs; MP4 upload with progress                                           |
+| `src/lib/job-sync.ts`, `use-polling.ts`, `use-latest.ts`, `use-stable.ts`, `upload.ts`                     | One live copy of the jobs for every page and tab; polling with ETag/304; small hooks; MP4 upload with progress       |
 | `src/env.ts`                                                                                               | Optional settings: `DATA_DIR`, `RUNNER_PYTHON` (YouTube cookies go in the backend `.env`)                            |
 | `src/app/icon.svg`, `public/favicon.ico`                                                                   | App icon (the sound-wave logo)                                                                                       |

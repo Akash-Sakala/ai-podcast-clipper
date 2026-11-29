@@ -14,12 +14,7 @@ export const TREND_MIN_RUNS = 10;
 
 export type Period = "month" | "all";
 export type TimeStage =
-  | "download"
-  | "transcribe"
-  | "rank"
-  | "render"
-  | "save"
-  | "overhead";
+  "download" | "transcribe" | "rank" | "render" | "save" | "overhead";
 export const TIME_STAGES: TimeStage[] = [
   "download",
   "transcribe",

@@ -6,12 +6,12 @@ import { Toaster } from "~/components/ui/sonner";
 import { VideoPage } from "~/components/video/video-page";
 import { readSettings } from "~/lib/app-settings";
 import { todayUsdInr } from "~/lib/fx";
-import { getJob } from "~/lib/jobs";
+import { getJob, serverTime } from "~/lib/jobs";
 
 // One read per request: generateMetadata and the page both ask for the same job.
 // The time is taken before the read: the browser keeps whichever copy is newer.
 const loadJob = cache(async (jobId: string) => {
-  const servedAt = Date.now();
+  const servedAt = serverTime();
   return { job: await getJob(jobId), servedAt };
 });
 

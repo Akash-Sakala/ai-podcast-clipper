@@ -1,6 +1,6 @@
 "use client";
 
-import { Link2, Loader2, Upload, X, Youtube } from "lucide-react";
+import { Link2, Loader2, Upload, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef } from "react";
 import { duration, ease } from "~/lib/motion";
@@ -11,6 +11,8 @@ import { DuplicateNotice } from "./duplicate-notice";
 import { UploadProgress } from "./upload-progress";
 import { useAddVideo } from "./use-add-video";
 import { useVideoDropzone } from "./use-video-dropzone";
+import { YouTubeIcon } from "../youtube-icon";
+import { useLatest } from "~/lib/use-latest";
 
 /** Something the user is typing into, where a paste must stay theirs. */
 function isEditable(target: EventTarget | null) {
@@ -52,8 +54,7 @@ export function NewJobBar({ onCreated }: { onCreated: () => Promise<void> }) {
 
   // Ctrl+V anywhere on the page (outside another field): a YouTube link fills the box,
   // an MP4 copied in the file explorer starts like a dropped one.
-  const latest = useRef({ busy, checkFile, setUrl, setInvalid });
-  latest.current = { busy, checkFile, setUrl, setInvalid };
+  const latest = useLatest({ busy, checkFile, setUrl, setInvalid });
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       const { busy, checkFile, setUrl, setInvalid } = latest.current;
@@ -73,7 +74,7 @@ export function NewJobBar({ onCreated }: { onCreated: () => Promise<void> }) {
     };
     document.addEventListener("paste", onPaste);
     return () => document.removeEventListener("paste", onPaste);
-  }, []);
+  }, [latest]);
 
   const ready = linkState === "valid" && !duplicate;
   const hint = invalid
@@ -102,7 +103,7 @@ export function NewJobBar({ onCreated }: { onCreated: () => Promise<void> }) {
           <label className="relative flex min-w-0 flex-1 items-center">
             <span className="sr-only">YouTube link</span>
             {linkState === "valid" ? (
-              <Youtube
+              <YouTubeIcon
                 key="youtube"
                 className="icon-swap text-tally-ink dark:text-tally pointer-events-none absolute left-3 size-4"
                 aria-hidden

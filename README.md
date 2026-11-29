@@ -12,7 +12,7 @@ The heavy lifting runs on rented cloud GPUs ([Modal](https://modal.com)). Nothin
 
 A single-user, local-first fork of [Andreaswt/ai-podcast-clipper-saas](https://github.com/Andreaswt/ai-podcast-clipper-saas): no accounts, payments, S3 or database.
 
-**Stack:** Next.js 15 (React 19, Tailwind 4), Python 3.12, Modal (A10 GPUs), NVIDIA Parakeet TDT 0.6B v2, Gemini, LR-ASD, yt-dlp, FFmpeg.
+**Stack:** Next.js 16 (React 19, Tailwind 4), Python 3.12, Modal (A10 GPUs), NVIDIA Parakeet TDT 0.6B v2, Gemini, LR-ASD, yt-dlp, FFmpeg.
 
 ## Demo
 
@@ -66,7 +66,7 @@ flowchart LR
 ## Requirements
 
 - Windows, macOS or Linux (no local GPU needed)
-- [Node.js](https://nodejs.org) 20+, [Python 3.12](https://www.python.org/downloads/) and Git
+- [Node.js](https://nodejs.org) 20.9 or newer (22 LTS recommended), [Python 3.12](https://www.python.org/downloads/) and Git
 - A [Modal](https://modal.com) account (the Starter plan includes $30/month of credits) and a [Gemini API key](https://aistudio.google.com/apikey) from a project with billing on: the free tier runs out within a few videos a day. Ranking costs about $0.05-0.12 per video on Gemini 3.8 Flash (2026 prices; Google doubles them on 2027-01-01).
 - Optional: a [Hugging Face token](https://huggingface.co/settings/tokens), if the first deploy hits download rate limits
 

@@ -3,6 +3,7 @@
 import { animate, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { ease } from "./motion";
+import { useLatest } from "./use-latest";
 
 /** How long a number takes to glide to its new value. */
 const TWEEN_SECONDS = 0.45;
@@ -14,8 +15,7 @@ const TWEEN_SECONDS = 0.45;
  */
 export function useTween(values: number[], key: string): number[] {
   const [shown, setShown] = useState(values);
-  const shownRef = useRef(values);
-  shownRef.current = shown;
+  const shownRef = useLatest(shown);
   const latest = useRef({ key, values });
   const reduce = useReducedMotion();
   const signature = values.join(",");
@@ -36,7 +36,7 @@ export function useTween(values: number[], key: string): number[] {
         setShown(from.map((start, i) => start + (target[i]! - start) * t)),
     });
     return () => controls.stop();
-  }, [key, signature, reduce]);
+  }, [key, signature, reduce, shownRef]);
 
   return shown;
 }
