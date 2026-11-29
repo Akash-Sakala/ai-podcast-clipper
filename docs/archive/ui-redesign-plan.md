@@ -1,5 +1,7 @@
 # Podcast Clipper: UI/UX improvement plan
 
+> Archived 2026-11-29: all 11 items are done (see CHANGES.md, 2026-11-20 to 2026-11-21). Kept for reference.
+
 Audit of the app at `http://127.0.0.1:3000` on 2026-11-20 (home, clips page, stats, settings; dark desktop and light phone at 375 px), with a ranked list of improvements and a ready-to-paste prompt for each.
 
 ## Your choices

@@ -55,7 +55,7 @@ On Modal, each job has a folder in the `ai-podcast-clipper-jobs` volume, removed
 | `/<job id>/footage/clip_N.mp4` | The stream-copied footage of clip N: phase 2's input |
 | `/<job id>/clips/clip_N.mp4` | Finished clips, written by each renderer itself |
 
-**Delete a video:** stop `npm run dev`, delete its folder in `data/jobs`, start the app again. Its cost and times stay on the stats page.
+To delete a video use the bin icon on its page (see [Cancel or delete a video](#cancel-or-delete-a-video)); its cost and times stay on the stats page.
 
 ## Settings
 
@@ -64,7 +64,7 @@ Backend settings live in `ai-podcast-clipper-backend/.env` (copied from `.env.ex
 - **runner**: read by `runner.py` when a run starts, no redeploy.
 - **deploy**: read by `modal deploy main.py`, so deploy again after changing it (see [When to redeploy](#when-to-redeploy)).
 
-The app's **Settings page** (gear icon) saves `data/settings.json`: currency, clips per video, Most replayed, audience weight and SponsorBlock. The runner reads it before every run, and its values win over `MOST_REPLAYED`, `SPONSORBLOCK` and `REPLAY_WEIGHT` below (the weight is capped at 0.6 there).
+The app's **Settings page** (gear icon) saves `data/settings.json`: currency, notifications, clips per video, Most replayed, audience weight, SponsorBlock and the credit card. The runner reads it before every run, and its values win over `MOST_REPLAYED`, `SPONSORBLOCK`, `REPLAY_WEIGHT` and `END_CARD` below (the weight is capped at 0.6 there).
 
 | Setting | Default | When | Meaning |
 |---|---|---|---|
@@ -153,7 +153,7 @@ Add `--keep-video` to a run to keep `input.mp4` in the job folder afterwards ins
 - **yt-dlp updates** (`ytdlp_update.py`)<a id="yt-dlp-updates"></a>: YouTube changes its player every few weeks, and an older yt-dlp then can't fully read it ("n challenge solving failed", "Some formats may be missing"): it falls back to fewer formats (often the m3u8 streams, still 1080p) or finds none. So before a YouTube run the runner runs `pip install -U "yt-dlp[default]"` in the backend venv when a check is due: once a day, hourly after a download met that warning, about every 10 minutes after a download failed on it. It runs before yt-dlp is loaded, never while another video is running (the next run checks instead), and a failed or slow check (150 s at most) never stops the run (`runner.log`: "yt-dlp updated: A -> B" or "yt-dlp B is the newest"). The last check is in `%LOCALAPPDATA%\ai-podcast-clipper\ytdlp-update.json`, shown in Settings under "YouTube downloader". A download that met the warning puts a note on the video page with the resolution it got; the next clean download removes it. `YTDLP_AUTO_UPDATE=off` turns the updates off.
 - **Kept videos** (`videostore.py`): `%LOCALAPPDATA%\ai-podcast-clipper\videos\<job id>\input.mp4`, outside OneDrive, for both YouTube videos and uploads. A re-rank or **Try again** uses it (`runner.log`: "Using the kept video"), so a YouTube video is not downloaded again and an upload is not asked for again. At the start of every run, videos unused for `VIDEO_KEEP_DAYS` (7), videos over `VIDEO_CACHE_MAX_GB` (10, least recently used first) and videos whose job folder was deleted are removed; a running job's video never is. The Settings page shows the space used and has **Remove kept videos**; `data/stats/video-store.json` tells the app where the folder is. Nothing is kept on Modal.
 - **MP4 upload:** the browser sends it to the job folder; the runner copies its audio out and later cuts the footage from it.
-- **Uploads to Modal** go in 8 MiB pieces, 4 at a time (Modal's default of 128 at once makes every piece crawl on a home connection). A piece that takes over 10 minutes, or fails, is retried, and a retry only sends the pieces Modal doesn't have yet. The progress strip shows the percentage and the time left, and "no data moving" after two minutes without progress; `runner.log` gets a line every 10% with the average speed and the total time.
+- **Uploads to Modal** go in 8 MiB pieces, 4 at a time (Modal's default of 128 at once makes every piece crawl on a home connection). A piece that takes over 10 minutes, or fails, is retried, and a retry only sends the pieces Modal doesn't have yet. The progress strip shows the percentage and the time left, and "no data moving" after two minutes without progress; `runner.log` gets a line every 10% with the average speed and the total time. Every upload sends its files in one Modal batch (`transfer.upload_batch`), committed once: one batch per file cost about 5 s a file.
 - **Waiting for the GPU:** if the connection to Modal drops while a function runs there, the runner keeps asking for the result for up to 15 minutes (`runner.log`: "Lost the connection to Modal"), instead of failing the run.
 - **After a successful run** the video, audio and footage are deleted locally and the job's volume folder is removed. After a failed run the volume copy is removed too (except rendered clips, see below), and a video already in the job folder stays for **Try again**.
 - **Clips that rendered but could not be saved** stay on Modal: `job.json` `pendingSave` records them, and **Try again** (or Re-rank) downloads them instead of rendering again. The next run's sweep removes such folders after a day.
@@ -181,6 +181,8 @@ SponsorBlock data is licensed under [CC BY-NC-SA 4.0](https://creativecommons.or
 While it runs, the page looks like a first run's: the same step rail (without Send audio and Transcribe, which it skips), shimmering places while Gemini ranks, then one place per new clip with its rank, score, title and length that turns into the clip when it is saved, with the previous clips below. When it ends, the rail turns into "5 new clips ready in 3 min 7 s" with a toast, as a first run's does.
 
 When the re-rank is done, the clips page shows **Choose the clips to keep**: the new clips above the previous ones, each with a Keep checkbox. All new clips start ticked and no previous one; a badge marks the same moment in both sets (time ranges overlapping by at least half of the shorter clip). **Keep the new set** and **Keep the previous set** set the ticks; **Keep N clips** keeps the ticked clips, ranked together by score, and deletes the rest (`clipsets.apply_comparison`, run as `runner.py --keep-clips`). If that fails the previous clips and the choice stay as they were. Starting another re-rank or run discards a choice you never made. A video with no previous clips takes the new ones directly. Use it after a Gemini outage left fallback clips, or after editing `prompts/viral_moments.md` (deploy first: the prompts are part of the image).
+
+**Render again** (on a finished video whose clips all failed to render) runs `runner.py --job-dir <job> --render-again`: the moments in `moments.json` are rendered once more from the kept video (downloaded again if it is gone), with the saved transcript for the captions. No transcription and no Gemini call, so it costs only the render. Its runs show as "Render again" on the stats page.
 
 ## End-credit card
 
@@ -229,7 +231,11 @@ Two Modal functions (CPU) do the work, called by `runner.py` (`pipeline.py` and 
 
 The YouTube video starts downloading as soon as the audio stream is on the laptop, so it runs during the audio upload and phase 1 (the audio's progress shows "downloading the video meanwhile"). The progress strip shows Send audio, Transcribe, Find moments, Download (the percentage appears next to the cloud stage while both run), Send clips, Render and Save.
 
-**Phase 2, `render_clips`**, once the laptop has cut and uploaded each chosen clip's footage (`cutter.py`, `segments.py`): one stream-copied piece per clip, checked packet by packet, uploaded as `footage/clip_N.mp4`. Then one GPU container (`Renderer`) per clip, all at the same time. Each one seeks into its footage (the arithmetic in `segments.py` makes the result identical to rendering from the whole video), finds the speaker with LR-ASD, and encodes the clip once on the GPU's NVENC encoder, with the captions (one line of 3-5 words, about 20 characters, 25% up from the bottom, each up at least 0.8 s, the spoken word in amber; the `SUBTITLE_*` constants in `render.py`) and its audio measured and brought to -14 LUFS with a short fade, then writes it straight to the volume. The runner downloads each clip as it appears in the progress `ready` list, up to `CLIP_DOWNLOADS_AT_ONCE` at a time, and publishes it to `job.json` `liveClips` so the app shows it at once. A container that starts without a working GPU or NVENC (on a GPU type that has it) fails at start-up instead of rendering slowly on the CPU.
+**Phase 2, `render_clips`**, once the laptop has cut and uploaded each chosen clip's footage (`cutter.py`, `segments.py`: one stream-copied piece per clip, checked packet by packet, uploaded as `footage/clip_N.mp4`):
+- One GPU container (`Renderer`) per clip, all at the same time. Each seeks into its footage (`segments.py` makes the result identical to rendering from the whole video) and finds the speaker with LR-ASD.
+- One encode on the GPU's NVENC encoder adds the captions (one line of 3-5 words, 25% up from the bottom, each up at least 0.8 s, the spoken word in amber; the `SUBTITLE_*` constants in `render.py`) and the audio brought to -14 LUFS with a short fade. The clip is written straight to the volume.
+- The runner downloads each clip as it appears in the progress `ready` list, up to `CLIP_DOWNLOADS_AT_ONCE` at a time, and publishes it to `job.json` `liveClips` so the app shows it at once.
+- A container that starts without a working GPU or NVENC fails at start-up instead of rendering slowly on the CPU.
 
 Flash frames are removed first (`render.flash_frames`): 1-3 frames of another shot between two hard cuts, found on tiny thumbnails of every frame. Every pass (face detection, speaker scoring, encoding) sees the frame before the flash instead, so face tracks run straight through it and the clip shows a 40-120 ms freeze instead of a jump. A camera change right after a flash stays a hard cut.
 
@@ -238,6 +244,8 @@ The crop is then steadied (`render.steady_faces`). Inside each shot of the sourc
 - Otherwise the nearest crop is held still, for example over a frame where the face was briefly lost.
 
 Cuts in the source are never crossed, so a cut to another camera still switches immediately.
+
+A job's details in the app show its processing time and estimated cost: Modal (`costs.py`: GPU, CPU and memory per container, using Modal's November 2026 prices when Modal's live rates can't be read) plus Gemini (`gemini_costs.py`, see [Stats page](#stats-page)). The Modal dashboard and AI Studio's Billing page have the real amounts.
 
 #### Steady camera
 
@@ -252,15 +260,11 @@ Two rules decide what each clip looks like after the speaker is known (both meas
 
   Each clip's render log has `camera`: the counts (holds, glides, switch glides/cuts/still, short switches absorbed) and the window's movement before and after (`follow` vs `steady`: share of frames moving, px/s, reversals per 10 s).
 
-A job's details in the app show its processing time and estimated cost: Modal (`costs.py`: GPU, CPU and memory per container, using Modal's November 2026 prices when Modal's live rates can't be read) plus Gemini (`gemini_costs.py`, see [Stats page](#stats-page)). The Modal dashboard and AI Studio's Billing page have the real amounts.
-
 ### Fallbacks to the whole video
 
 The whole video is uploaded first (as before the two phases) and both functions read `input.mp4` when:
 - the audio can't be had on its own (the audio download or the FFmpeg extraction fails; the reason is in `runner.log`), or
 - the job is a legacy re-rank of a run from the removed Whistle engine.
-
-Every upload sends its files in one Modal batch (`transfer.upload_batch`): their pieces go up together and the volume is committed once. One batch per file cost about 5 s a file on a 4-8 Mbps uplink (2026-11-28: 5 end-card images 26.6 s, 5 footage pieces 25.3 s).
 
 Only phase 2 falls back (the whole video is uploaded after ranking, and clips render from it) when the video can't be cut into footage: `cutter.py` handles only MP4/MOV files with H.264 video and one AAC audio stream, and the cut is verified before upload; an FFmpeg error or a failed check also falls back. YouTube downloads are normally H.264 + AAC MP4, so uploads in other formats are the usual case.
 
@@ -309,10 +313,10 @@ The chart icon in the header opens `/stats`, for this month or all time: Modal's
   | No clips | "No clips came out of a video" | the title |
   | Failed | "A video failed" | where it stopped ("Rendering the clips failed.", "The run stopped unexpectedly.") |
 
-  - **On Windows it is a Windows notification** (`notify.py`, run by `runner.py` as the run ends), so it reaches you with the app's window minimised, behind other programs or closed (the server keeps running). Browser notifications are not used there: a minimised or background page is slowed to about one timer a minute and may be frozen, so on 2026-11-29 a re-rank finished with the desktop shortcut's window minimised and nothing came (the runner had left it to that page). The only time Windows stays quiet is while you are looking at the app: open pages report every 20 s, and at once when it changes, whether they are visible and focused, and say when they close (`POST /api/clients`, `<data>/clients.json`); a page in front in the last 45 s shows the page's own banner and toast instead.
+  - **On Windows it is a Windows notification** (`notify.py`, run by `runner.py` as the run ends), so it reaches you with the app's window minimised, behind other programs or closed (the server keeps running). Browser notifications are not used there: browsers slow a minimised or background page to about one timer a minute and may freeze it. The only time Windows stays quiet is while you are looking at the app: open pages report every 20 s, and at once when it changes, whether they are visible and focused, and say when they close (`POST /api/clients`, `<data>/clients.json`); a page in front in the last 45 s shows the page's own banner and toast instead.
   - **A runner that dies** (killed, or the laptop slept or restarted) can't say so: when the app marks its job "stopped unexpectedly" (`lib/stale-jobs.ts`), it runs `runner.py --job-dir <dir> --notify`.
   - **Landing is checked:** after showing it, the script looks for it in Windows' notification history; if it isn't there under the app's own name ("Podcast Clipper", registered in `HKCU\Software\Classes\AppUserModelId\PodcastClipper.App`), it shows it again as "Windows PowerShell". The job's `runner.log` says which, and the Windows version ("Windows notification: 5 clips ready (landed: PodcastClipper.App, Windows 10.0.26200.0)").
-  - **It gets through Do not disturb, also over full-screen apps, for this app only:** it is an *important* notification (Windows 11, scenario "urgent") with **Open** (the video's page) and **Dismiss** buttons and the standard notification sound. Windows turns Do not disturb on by itself while an app is full screen (a video, a game; Settings > System > Notifications > Turn on do not disturb automatically), and that rule hides every banner, priority ones and reminders included: on 2026-11-29 both of Akash's runs reached Windows but showed nothing while he watched a full-screen video, and a reminder was hidden too. An important notification gets past it once allowed: Windows asks on the first one, and the switch is **Allow app to send important notifications when do not disturb is on** on Podcast Clipper's page in Settings > System > Notifications. Every other app stays quiet in full screen, and the full-screen rule stays on. Tested on Akash's laptop: shown with its sound over a full-screen video with the rule on. `NOTIFY_SCENARIO=reminder` (backend `.env`) sends reminders instead, which get through ordinary Do not disturb but not the full-screen rule. Podcast Clipper's notifications are also set to **Top** in the notification centre.
+  - **It gets through Do not disturb, also over full-screen apps, for this app only:** it is an *important* notification (Windows 11, scenario "urgent") with **Open** (the video's page) and **Dismiss** buttons and the standard notification sound. Windows turns Do not disturb on by itself while an app is full screen (a video, a game), and that rule hides every ordinary banner, priority ones and reminders included. An important notification gets past it once allowed: Windows asks on the first one, and the switch is **Allow app to send important notifications when do not disturb is on** on Podcast Clipper's page in Settings > System > Notifications. Every other app stays quiet in full screen. Tested over a full-screen video, with sound. `NOTIFY_SCENARIO=reminder` (backend `.env`) sends reminders instead, which get through ordinary Do not disturb but not the full-screen rule. Podcast Clipper's notifications are also set to **Top** in the notification centre.
   - Settings > Notifications > **Send a test** shows one and says whether Windows really showed it (`runner.py --notify-test`, logged to `<data>/stats/notify.log`). `runner.py --job-dir <dir> --notify` shows a video's notification again.
   - On another system (the app not on Windows), the pages show browser notifications instead, while open in a background tab; the Settings row there shows this browser's permission with Allow and a test.
 
@@ -341,7 +345,8 @@ Put the winner in `CLIPPER_GPU`, then `modal deploy main.py`.
 ## Logs
 
 - GPU: `modal app logs ai-podcast-clipper`, or modal.com → Apps → ai-podcast-clipper
-- Laptop: `data/jobs/<job id>/runner.log`
+- A video's run: `runner.log` in its job folder
+- The app server: `%LOCALAPPDATA%\ai-podcast-clipper\app.log`; notification tests: `<data>\stats\notify.log`
 
 ## Launcher and app window
 
@@ -370,11 +375,9 @@ The server listens on 127.0.0.1 only, and `src/middleware.ts` refuses everything
 
 From PowerShell, without the app: `python runner.py --job-dir "<data folder>\jobs\<job id>" --cancel`.
 
-**Render again** (on a finished video whose clips all failed to render) runs `runner.py --job-dir <job> --render-again`: the moments in `moments.json` are rendered once more from the kept video (downloaded again if it is gone), with the saved transcript for the captions. No transcription and no Gemini call, so it costs only the render; the job's ranking stays as it was. Its runs show as "Render again" on the stats page. Never run `modal app stop`: that undeploys the app.
-
 ## Test deployment
 
-To try changes without touching the real app, set `CLIPPER_APP=ai-podcast-clipper-test` (and optionally `CLIPPER_SECRET`, which otherwise stays the real secret so the key is shared) in `.env` or the shell, then `modal deploy main.py` and run the runner as usual. The test app gets its own volume (`<app>-jobs`) and progress Dict (`<app>-progress`), and the names reach the containers through the settings secret. Remove the line and the runner talks to the real app again; stop the test app from the Modal dashboard (never `modal app stop` on the real one).
+To try changes without touching the real app, set `CLIPPER_APP=ai-podcast-clipper-test` (and optionally `CLIPPER_SECRET`, which otherwise stays the real secret so the key is shared) in `.env` or the shell, then `modal deploy main.py` and run the runner as usual. The test app gets its own volume (`<app>-jobs`) and progress Dict (`<app>-progress`), and the names reach the containers through the settings secret. Remove the line and the runner talks to the real app again. Stop the test app with `modal app stop ai-podcast-clipper-test`; never run `modal app stop` on the real app, which undeploys it.
 
 ## Tests and CI
 

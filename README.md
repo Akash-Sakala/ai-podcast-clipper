@@ -2,7 +2,13 @@
 
 Turn a long podcast or interview into ranked, ready-to-post vertical clips for YouTube Shorts, Instagram Reels and TikTok.
 
-Paste a YouTube link or drop an MP4. The app transcribes it, has Gemini find the strongest complete moments anywhere in the video, 30 seconds to 2 minutes long as the conversation needs (helped by YouTube's "Most replayed" graph when the video has one), crops each one to 9:16 around whoever is speaking with a steady camera that holds still and only glides or cuts when it must and burns in one-line captions of 3-5 words with the spoken word highlighted, at the same loudness for every clip. The heavy lifting runs on rented cloud GPUs ([Modal](https://modal.com)); nothing stays on Modal, and the video is kept on your machine for a week (outside OneDrive, capped at 10 GB) so a re-rank needs no new download.
+Paste a YouTube link or drop an MP4. The app:
+
+- transcribes it and has Gemini find the strongest complete moments, 30 seconds to 2 minutes each (helped by YouTube's "Most replayed" graph when the video has one);
+- crops each clip to 9:16 around whoever is speaking, with a camera that holds still and only glides or cuts when it must;
+- burns in one-line captions with the spoken word highlighted, and brings every clip to the same loudness.
+
+The heavy lifting runs on rented cloud GPUs ([Modal](https://modal.com)). Nothing stays on Modal; the video is kept on your machine for a week (outside OneDrive, 10 GB cap) so a re-rank needs no new download.
 
 A single-user, local-first fork of [Andreaswt/ai-podcast-clipper-saas](https://github.com/Andreaswt/ai-podcast-clipper-saas): no accounts, payments, S3 or database.
 
@@ -41,12 +47,12 @@ flowchart LR
     vol -- "each clip as it is ready" --> runner
 ```
 
-1. **Add a video.** The Next.js app creates a job folder and starts `runner.py` in the background. The runner reads the Most replayed graph and SponsorBlock segments (a few seconds, no download).
-2. **Phase 1.** The audio goes to Modal first. Parakeet transcribes it and Gemini ranks the moments (no GPU is billed while it ranks). The laptop starts downloading the YouTube video while the audio is still uploading.
-3. **Phase 2.** For each chosen clip the laptop cuts that clip's footage out of the video (no re-encode) and uploads only that. Every clip then renders at once in its own GPU container: LR-ASD finds the speaker, and the clip is cropped to 9:16 and encoded once with captions, its audio at -14 LUFS and, for YouTube videos, a credit card over its last 4.5 seconds (the episode's thumbnail, channel and title, and where in the episode the clip starts).
-4. **Save.** The runner downloads all clips at once, each as soon as it is ready, and the app shows each clip the moment it is saved. Then it deletes the audio and the footage everywhere and keeps the video only on your machine, for re-ranks.
+1. **Add a video.** The app creates a job folder and starts `runner.py` in the background, which reads the Most replayed graph and SponsorBlock segments (a few seconds, no download).
+2. **Phase 1.** The audio goes to Modal first: Parakeet transcribes it and Gemini ranks the moments (no GPU billed while it ranks). Meanwhile the laptop downloads the YouTube video.
+3. **Phase 2.** The laptop cuts each chosen clip's footage out of the video (no re-encode) and uploads only that. Every clip renders at once in its own GPU container: LR-ASD finds the speaker, then one encode crops to 9:16 and adds the captions, -14 LUFS audio and, for YouTube videos, a credit card over the last 4.5 seconds (thumbnail, channel, title and where the clip sits in the episode).
+4. **Save.** The runner downloads each clip as soon as it is ready and the app shows it at once. The audio and footage are then deleted everywhere; the video stays only on your machine, for re-ranks.
 
-The two phases overlap the video download with transcription. On `main`, one real 30-minute 1080p60 video took 13 minutes, 468 s of it uploading the whole video. With the two-phase flow, a video of about 40 minutes took 6.8 minutes and one of about 100 minutes took 7.4 minutes (first real runs, on a 4-8 Mbps uplink). On 2026-11-28, seven videos of 35 to 141 minutes took 3.6 to 5.9 minutes each (4.7 on average) for about $0.26 a video, Gemini included, with clips of up to 2 minutes.
+**Speed and cost** (real runs on a 4-8 Mbps uplink): the original single-phase pipeline took 13 minutes for a 30-minute video, 8 of them uploading it. Now a 35-141 minute video takes about 4-5 minutes and $0.26, Gemini included.
 
 ## How it's built
 
@@ -106,10 +112,14 @@ By hand: `cd ai-podcast-clipper-frontend; npm run build; npm run start` (or `npm
 
 - **Home:** paste a YouTube link, click **Upload MP4**, or drop a file (up to 4 GB). Each video shows up under **Your videos** with live status.
 - **Running video:** **Cancel** stops it (the run on Modal too); **Try again** later picks up where it stopped.
-- **Clips page:** clips best first (a poster each; a mouse resting on one plays a muted preview), a full-screen viewer to watch them one after another (arrow keys or a swipe; the address links to the clip), post text for each clip (a Shorts title, a caption and hashtags written by Gemini, plus a credit line; edit it, copy one field or all of it, and mark where you posted the clip), score breakdowns, the Most replayed graph, one-click download or a ZIP. **Re-rank** asks Gemini again without re-transcribing or downloading, then shows the new clips beside the previous ones so you keep the ones you want, clip by clip; **Try again** restarts a failed video; **Render again** renders the same moments once more when every clip failed to render (no Gemini call).
-- **Stats** (chart icon) and **Settings** (gear icon: currency, a notification when a video is done, clips per video, Most replayed, audience weight, SponsorBlock, the end credit card, and the kept videos with a button to remove them). On Windows the notification comes from Windows itself, so it reaches you with the app minimised or closed, for re-ranks and failures too.
+- **Clips page:** clips best first, a full-screen viewer (arrow keys or swipe), score breakdowns, the Most replayed graph, download one or all as a ZIP.
+- **Post text:** a Shorts title, caption and hashtags per clip, written by Gemini; edit, copy and mark where you posted it.
+- **Re-rank** asks Gemini again (no new transcription or download) and lets you keep the best of the old and new clips, clip by clip. **Try again** restarts a failed video; **Render again** re-renders the same moments when every clip failed.
+- **Delete** (bin icon) removes a video's clips, transcript and kept video; its stats stay.
+- **Stats** (chart icon): cost and time per run and per stage, and Modal's bill for the month.
+- **Settings** (gear icon): currency, done notifications (on Windows they come from Windows, so they reach you with the app minimised or over a full-screen video), clips per video, Most replayed, audience weight, SponsorBlock, the end credit card, kept videos and the yt-dlp version.
 
-The bin icon on a video's page deletes it (clips, transcript and kept video; its stats stay). Stopping the app does not stop a running video; it carries on and the app catches up when you start it again. Settings, command line and troubleshooting: [docs/advanced.md](docs/advanced.md).
+Stopping the app does not stop a running video; the app catches up when you start it again. Settings, command line and troubleshooting: [docs/advanced.md](docs/advanced.md).
 
 ## Limitations
 
@@ -117,7 +127,7 @@ The bin icon on a video's page deletes it (clips, transcript and kept video; its
 - YouTube sometimes asks to confirm you're not a bot: set up [cookies](docs/advanced.md#youtube-cookies).
 - Videos that are not H.264 MP4/MOV with one AAC track upload whole in phase 2 (slower, same result).
 - SponsorBlock data is non-commercial (CC BY-NC-SA 4.0); turn it off for commercial use.
-- Real runs pass on Modal and Windows for YouTube videos, uploaded MP4s, re-ranks and the recovery paths (Try again after a failed save, the whole-video fallback).
+- Tested end to end on Windows with Modal: YouTube videos, uploaded MP4s, re-ranks and the recovery paths.
 
 ## Development
 
