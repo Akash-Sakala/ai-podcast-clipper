@@ -382,6 +382,10 @@ export type JobSummary = StageJob & {
   durationSeconds: number | null;
   /** A re-rank's new clips wait for the owner to choose which clips to keep. */
   choosing?: boolean;
+  /** How many new clips that re-rank made (with choosing). */
+  newClipCount?: number;
+  /** The last run was a re-rank that made no new set (rerankOutcome). */
+  rerankOutcome?: RerankOutcome;
   /** Score of the best clip (0-100), and whether Gemini scored it (not a fallback pick). */
   bestScore?: number | null;
   bestFromGemini?: boolean;
@@ -391,6 +395,22 @@ export type JobSummary = StageJob & {
   /** The failed run was cancelled by the owner, not broken. */
   cancelled?: boolean;
 };
+
+export type RerankOutcome = "no-clips" | "failed" | null;
+
+/**
+ * A re-rank that made no new set: it found nothing ("no-clips") or "failed". The job keeps
+ * its previous clips (and then reads "done"), so its clip count says nothing about the
+ * run. Null for any other run (backend notify.rerank_outcome says the same).
+ */
+export function rerankOutcome(job: Job): RerankOutcome {
+  if (job.comparison) return null;
+  const last = job.runs?.at(-1);
+  if (last?.mode !== "rerank") return null;
+  return last.status === "no-clips" || last.status === "failed"
+    ? last.status
+    : null;
+}
 
 export function toJobSummary(job: Job, hasThumbnail: boolean): JobSummary {
   return {
@@ -407,6 +427,8 @@ export function toJobSummary(job: Job, hasThumbnail: boolean): JobSummary {
     durationSeconds:
       job.meta?.duration ?? job.engine?.parakeet?.audioSeconds ?? null,
     choosing: !!job.comparison,
+    newClipCount: job.comparison?.new.clips.length ?? 0,
+    rerankOutcome: rerankOutcome(job),
     ...bestClip(job),
     failedStage: job.status === "failed" ? (job.failedStage ?? null) : null,
     // A cancelled run needs no reason under "Cancelled at <step>".

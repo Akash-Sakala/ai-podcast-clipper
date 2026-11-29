@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { readSettings, saveSettings } from "~/lib/app-settings";
+import { desktopNotifications } from "~/lib/runner";
 
+/** The settings, and whether "video done" notifications come from Windows (runner.ts). */
 export async function GET() {
-  return NextResponse.json(await readSettings());
+  return NextResponse.json({
+    ...(await readSettings()),
+    desktopNotifications: desktopNotifications(),
+  });
 }
 
 /** Saves a partial update, e.g. {"currency": "inr"}; returns the full settings. */

@@ -116,7 +116,7 @@ image = (modal.Image.from_registry(CUDA_BASE, add_python="3.12")
     })
     .add_local_dir("asd", "/asd", copy=True, ignore=["**/__pycache__", "**/*.pyc"])
     .add_local_python_source("moments", "replay", "settings", "audio_utils", "parakeet_transcriber", "render",
-                             "costs", "clipper_names", "segments")
+                             "camera", "costs", "clipper_names", "segments")
     .add_local_dir("prompts", "/root/prompts"))
 
 # Heavy ML libraries only exist inside the containers, so they are imported inside
@@ -333,9 +333,9 @@ class RenderWorker:
                                         float(moment["end"]), words, out_path, work_dir, self.encoder, progress,
                                         target_us=target_us, card=card if card.is_file() else None)
             print(f"Clip {index}: {result['timings']} ({result['frames']} frames, {result['tracks']} face "
-                  f"tracks, {result['encoder']}, crop switches {result['switches']})")
+                  f"tracks, {result['encoder']}, crop switches {result['switches']}, camera {result.get('camera')})")
             out = {"index": index, "name": name, "timings": result["timings"], "encoder": result["encoder"],
-                   "switches": result["switches"], "endCard": result.get("endCard")}
+                   "switches": result["switches"], "camera": result.get("camera"), "endCard": result.get("endCard")}
             if output == "bytes":
                 out["data"] = out_path.read_bytes()
             elif output == "volume":

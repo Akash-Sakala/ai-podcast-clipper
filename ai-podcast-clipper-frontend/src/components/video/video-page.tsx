@@ -24,7 +24,7 @@ import {
   fallbackCount,
 } from "~/lib/format";
 import { jobsChanged, useJob } from "~/lib/job-sync";
-import { isActive, type Job } from "~/lib/job-types";
+import { isActive, rerankOutcome, type Job } from "~/lib/job-types";
 import { duration, ease } from "~/lib/motion";
 import { defaultCredit } from "~/lib/post-text";
 import type { Currency } from "~/lib/settings-types";
@@ -45,10 +45,10 @@ import {
 } from "./clip-viewer";
 import { clipVersionOf, CompareView, RerankProgressView } from "./compare-view";
 import { DetailsPanel } from "./details-panel";
-import { LiveClips } from "./live-clips";
+import { ClipPlaces, LiveClips } from "./live-clips";
 import { Notice } from "./notice";
 import { FailedRail, ProgressStrip } from "./progress-strip";
-import { readyText, RunFinished } from "./run-finished";
+import { finishedClips, readyText, RunFinished } from "./run-finished";
 import { useJobActions } from "./use-job-actions";
 
 export function VideoPage({
@@ -69,26 +69,50 @@ export function VideoPage({
   const job = useJob(initialJob, servedAt);
   const active = isActive(job);
 
-  // A first run that ends while the page is open: the strip turns into "5 clips ready
-  // in 6 min 12 s", with a toast that says the same.
+  // A run that ends while the page is open (a first run or a re-rank): the strip turns
+  // into "5 clips ready in 6 min 12 s" (a re-rank next to earlier clips: "5 new clips
+  // ready"), with a toast that says the same.
   const [finishedRun, setFinishedRun] = useState<{
     clips: number;
     seconds: number | null;
+    fresh: boolean;
   } | null>(null);
   const wasActive = useRef(active);
   useEffect(() => {
     const before = wasActive.current;
     wasActive.current = active;
     if (!before || active) return;
-    if (job.status !== "done" || job.mode === "rerank" || !job.clips.length)
+    const outcome = rerankOutcome(job);
+    if (outcome && job.clips.length) {
+      // A re-rank that made no new set: the page stays as it was, and says why.
+      const kept = "Your previous clips are kept.";
+      if (outcome === "failed")
+        toast.error("The re-rank failed", {
+          id: `finished-${job.id}`,
+          description: kept,
+        });
+      else
+        toast("No new clips came out of the re-rank", {
+          id: `finished-${job.id}`,
+          description: kept,
+        });
       return;
+    }
+    const result = finishedClips(job);
+    if (!result) return;
     const total = job.timings?.total;
     setFinishedRun({
-      clips: job.clips.length,
+      ...result,
       seconds: typeof total === "number" ? total : null,
     });
-    toast.success(readyText(job.clips.length), { id: `finished-${job.id}` });
+    toast.success(readyText(result.clips, result.fresh), {
+      id: `finished-${job.id}`,
+    });
   }, [active, job]);
+  // A new run starts: the last one's banner goes.
+  useEffect(() => {
+    if (active) setFinishedRun(null);
+  }, [active]);
 
   const { busy, rerank, retry, renderAgain, cancel, remove } = useJobActions();
   const isBusy = busy === job.id;
@@ -117,12 +141,14 @@ export function VideoPage({
   // both sets wait side by side until the owner keeps a choice (job.comparison).
   const liveClips = useStable(job.liveClips);
   const plannedClips = useStable(job.plannedClips);
-  const live =
-    active &&
-    job.mode !== "rerank" &&
-    job.liveClipsSet !== "new" &&
-    (!!liveClips?.length || !!plannedClips?.length);
+  // A re-rank next to earlier clips shows its new set above them (RerankProgressView);
+  // any other run (a first run, Try again, Render again, a re-rank of a video without
+  // clips) shows its clips the same way, here.
   const rerankLive = active && job.mode === "rerank" && job.clips.length > 0;
+  const live =
+    active && !rerankLive && (!!liveClips?.length || !!plannedClips?.length);
+  // A re-rank saves into clips_new/ until its clips are swapped in.
+  const liveSet = job.liveClipsSet === "new" ? ("new" as const) : undefined;
   const comparison = useStable(job.comparison);
   const selection = useComparisonSelection(comparison);
   const comparing = !!comparison && !active;
@@ -158,13 +184,20 @@ export function VideoPage({
   // during a run, else the live set, which is the previous set in a comparison) and a
   // re-rank's new set ("new").
   const viewerLists = useMemo(() => {
+    const liveViewer = (liveClips ?? []).map((d) => ({
+      name: d.name,
+      detail: d,
+      version: clipVersionOf(job, "new", d.name),
+    }));
     const main: ViewerClip[] = live
-      ? (liveClips ?? []).map((d) => ({
-          name: d.name,
-          detail: d,
-          version:
-            job.clipVersions?.[d.name] ?? job.clipsVersion ?? job.createdAt,
-        }))
+      ? liveSet === "new"
+        ? []
+        : (liveClips ?? []).map((d) => ({
+            name: d.name,
+            detail: d,
+            version:
+              job.clipVersions?.[d.name] ?? job.clipsVersion ?? job.createdAt,
+          }))
       : clipNames.map((name) => ({
           name,
           detail: details.get(name),
@@ -177,15 +210,20 @@ export function VideoPage({
           detail: comparison.new.details.find((d) => d.name === name),
           version: clipVersionOf(job, "new", name),
         }))
-      : rerankLive && job.liveClipsSet === "new"
-        ? (liveClips ?? []).map((d) => ({
-            name: d.name,
-            detail: d,
-            version: clipVersionOf(job, "new", d.name),
-          }))
+      : (rerankLive || live) && liveSet === "new"
+        ? liveViewer
         : [];
     return { main, new: newSet };
-  }, [live, liveClips, clipNames, details, comparison, rerankLive, job]);
+  }, [
+    live,
+    liveSet,
+    liveClips,
+    clipNames,
+    details,
+    comparison,
+    rerankLive,
+    job,
+  ]);
   // Post text can be changed on the saved clips of a video that is not running.
   const viewerPost = useMemo(
     () => ({
@@ -316,6 +354,7 @@ export function VideoPage({
                 key="finished"
                 clips={finishedRun.clips}
                 seconds={finishedRun.seconds}
+                fresh={finishedRun.fresh}
               />
             ) : null}
           </AnimatePresence>
@@ -413,8 +452,13 @@ export function VideoPage({
               planned={plannedClips ?? null}
               total={liveTotal}
               stage={currentStage(job)}
-              versionOf={clipVersion}
+              versionOf={
+                liveSet === "new"
+                  ? (clip) => clipVersionOf(job, "new", clip)
+                  : clipVersion
+              }
               replayWeight={job.ranking?.replay?.weight}
+              set={liveSet}
             />
           ) : job.clips.length > 0 ? (
             <div
@@ -435,21 +479,7 @@ export function VideoPage({
               ))}
             </div>
           ) : (
-            active && (
-              <div className="grid grid-cols-2 gap-x-4 sm:grid-cols-3 lg:grid-cols-5">
-                {Array.from({ length: 5 }, (_, i) => (
-                  <div
-                    key={i}
-                    aria-hidden
-                    className={cn(
-                      "bg-muted shimmer aspect-[9/16] rounded-lg",
-                      i > 1 && "hidden sm:block",
-                      i > 2 && "sm:hidden lg:block",
-                    )}
-                  />
-                ))}
-              </div>
-            )
+            active && <ClipPlaces />
           )}
         </div>
       </div>

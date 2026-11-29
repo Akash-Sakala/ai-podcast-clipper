@@ -17,6 +17,8 @@ it directly from the terminal:
     python runner.py --backfill-replay [--force]               (Most replayed graph + SponsorBlock for older videos)
     python runner.py --modal-bill                              (this month's Modal bill -> data/stats, stats page)
     python runner.py --check-rates                             (Modal's live prices as the cost estimate reads them)
+    python runner.py --notify-test                             (show a Windows notification, as when a video is done)
+    python runner.py --job-dir "..\\data\\jobs\\<job id>" --notify   (that video's notification again)
 
 Steps: (YouTube) read the Most replayed graph and SponsorBlock segments on this laptop
 -> the audio into the Modal jobs volume (YouTube: the audio stream alone; an MP4: copied
@@ -59,6 +61,7 @@ from clipsets import apply_comparison, read_selection
 from jobstore import DEFAULT_DATA_DIR, Job, log
 from maintenance import backfill_replay, backfill_thumbnails, prune_videos
 from media import file_fingerprint
+from notify import notify_finished, notify_test
 from pipeline import run_job, run_render_again, run_rerank
 
 
@@ -101,6 +104,8 @@ def main() -> int:
     source.add_argument("--backfill-replay", action="store_true",
                         help="Read the Most replayed graph and SponsorBlock segments for older YouTube videos "
                              "in --data-dir, report how their clips line up with it, then exit")
+    source.add_argument("--notify-test", action="store_true",
+                        help="Show a Windows notification, as when a video is done, then exit")
     parser.add_argument("--data-dir", default=os.environ.get("DATA_DIR", str(DEFAULT_DATA_DIR)),
                         help="Where job folders are stored (default: %%LOCALAPPDATA%%\\ai-podcast-clipper\\data, "
                              "or ../data while it holds the jobs of an older version)")
@@ -118,6 +123,9 @@ def main() -> int:
                         help="With --backfill-replay: also redo videos that already have it")
     parser.add_argument("--cancel", action="store_true",
                         help="With --job-dir: stop the video's runner, cancel its Modal calls and clean up")
+    parser.add_argument("--notify", action="store_true",
+                        help="With --job-dir: show the 'video done' Windows notification for its last run "
+                             "(the app runs this for a job whose runner died)")
     parser.add_argument("--render-again", action="store_true",
                         help="With --job-dir: render the last run's moments again (no transcription, no Gemini)")
     parser.add_argument("--rerank", action="store_true",
@@ -127,6 +135,13 @@ def main() -> int:
                              '[{"set": "new"|"previous", "clip": "clip_0.mp4"}, ...] or @<file> holding it '
                              "(the file is deleted after reading)")
     args = parser.parse_args()
+    if args.notify_test:
+        return 0 if notify_test() else 1
+    if args.notify:
+        if not args.job_dir:
+            parser.error("--notify needs --job-dir")
+        notify_finished(pathlib.Path(args.job_dir).resolve())
+        return 0
     if args.cancel:
         if not args.job_dir:
             parser.error("--cancel needs --job-dir")
@@ -168,11 +183,13 @@ def main() -> int:
     if args.render_again:
         if not args.job_dir:
             parser.error("--render-again needs --job-dir")
-        return run_render_again(pathlib.Path(args.job_dir).resolve(), args.keep_remote, args.keep_video)
+        return then_notify(pathlib.Path(args.job_dir).resolve(), lambda job_dir: run_render_again(
+            job_dir, args.keep_remote, args.keep_video))
     if args.rerank:
         if not args.job_dir:
             parser.error("--rerank needs --job-dir")
-        return run_rerank(pathlib.Path(args.job_dir).resolve(), args.max_clips, args.keep_remote, args.keep_video)
+        return then_notify(pathlib.Path(args.job_dir).resolve(), lambda job_dir: run_rerank(
+            job_dir, args.max_clips, args.keep_remote, args.keep_video))
 
     if args.job_dir:
         job_dir = pathlib.Path(args.job_dir).resolve()
@@ -191,7 +208,16 @@ def main() -> int:
         job_dir = job.dir
         log(f"Created job {job.id} in {job_dir}")
 
-    return run_job(job_dir, args.max_clips, args.keep_remote, args.keep_video)
+    return then_notify(job_dir, lambda job_dir: run_job(job_dir, args.max_clips, args.keep_remote, args.keep_video))
+
+
+def then_notify(job_dir: pathlib.Path, run) -> int:
+    """Run, then (however it ended) tell the owner it is done when no open page will
+    (notify.py: a Windows notification, per Settings)."""
+    try:
+        return run(job_dir)
+    finally:
+        notify_finished(job_dir)
 
 
 if __name__ == "__main__":

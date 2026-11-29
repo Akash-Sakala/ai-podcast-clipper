@@ -111,6 +111,25 @@ export function cancelRunner(id: string): Promise<boolean> {
 }
 
 /**
+ * "Video done" notifications come from Windows (runner.py, notify.py) when this server
+ * runs on Windows with the backend environment in place; elsewhere the app's pages show
+ * browser notifications instead.
+ */
+export function desktopNotifications() {
+  return process.platform === "win32" && fs.existsSync(RUNNER_PYTHON);
+}
+
+/**
+ * The "video done" notification for a job whose runner died (lib/stale-jobs.ts): the
+ * runner can't send it, so `runner.py --job-dir <dir> --notify` does.
+ */
+export function notifyRunEnded(id: string) {
+  if (!fs.existsSync(RUNNER_PYTHON)) return;
+  const dir = jobDir(id);
+  spawnRunner(["--job-dir", dir, "--notify"], path.join(dir, "runner.log"));
+}
+
+/**
  * Runs `runner.py <args>` in the background for a task that has no job (for example
  * reading the Modal bill), logging to <DATA_DIR>/stats/<logName>. Returns false when
  * the backend Python environment is missing.

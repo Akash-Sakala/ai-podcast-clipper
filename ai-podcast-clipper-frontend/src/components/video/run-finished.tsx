@@ -1,15 +1,22 @@
 import { Check } from "lucide-react";
 import { m } from "motion/react";
 import { stepTime } from "~/lib/format";
+import { rerankOutcome, type Job } from "~/lib/job-types";
 import { popIn } from "~/lib/motion";
 
-/** "5 clips ready in 6 min 12 s": what the progress strip becomes when the run ends here. */
+/**
+ * "5 clips ready in 6 min 12 s": what the progress strip becomes when a run ends here.
+ * A re-rank next to earlier clips says "5 new clips ready" (the choice is right below).
+ */
 export function RunFinished({
   clips,
   seconds,
+  fresh = false,
 }: {
   clips: number;
   seconds: number | null;
+  /** The clips are a re-rank's new set, waiting next to the earlier ones. */
+  fresh?: boolean;
 }) {
   return (
     <m.div
@@ -24,7 +31,7 @@ export function RunFinished({
         <Check className="size-4" strokeWidth={2.5} aria-hidden />
       </span>
       <p className="text-sm">
-        <span className="font-medium">{readyText(clips)}</span>
+        <span className="font-medium">{readyText(clips, fresh)}</span>
         {seconds != null && (
           <span className="text-muted-foreground"> in {stepTime(seconds)}</span>
         )}
@@ -33,6 +40,25 @@ export function RunFinished({
   );
 }
 
-export function readyText(clips: number) {
-  return clips === 1 ? "1 clip ready" : `${clips} clips ready`;
+export function readyText(clips: number, fresh = false) {
+  const what = fresh ? "new clip" : "clip";
+  return clips === 1 ? `1 ${what} ready` : `${clips} ${what}s ready`;
+}
+
+/**
+ * What a run that just ended made, for its banner and toast: a re-rank next to earlier
+ * clips counts its new set (job.comparison), any other run its clips. Null when it made
+ * none (a failed run, or a re-rank that kept the earlier clips because it found nothing).
+ */
+export function finishedClips(
+  job: Job,
+): { clips: number; fresh: boolean } | null {
+  if (job.status !== "done") return null;
+  if (job.comparison) {
+    const clips = job.comparison.new.clips.length;
+    return clips ? { clips, fresh: true } : null;
+  }
+  // A re-rank that found nothing or failed keeps the previous clips: they are not news.
+  if (rerankOutcome(job)) return null;
+  return job.clips.length ? { clips: job.clips.length, fresh: false } : null;
 }

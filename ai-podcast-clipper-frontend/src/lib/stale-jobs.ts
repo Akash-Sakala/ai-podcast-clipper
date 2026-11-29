@@ -1,5 +1,6 @@
 import { isActive, type Job } from "./job-types";
 import { readJob, writeJob } from "./job-store";
+import { notifyRunEnded } from "./runner";
 
 /**
  * Jobs whose upload is still streaming into this server. Such a job is `queued` with
@@ -79,5 +80,7 @@ export async function detectStaleJob(job: Job): Promise<Job> {
     error: "The runner stopped unexpectedly - see runner.log in the job folder",
   };
   await writeJob(failed);
+  // The runner that would have said so is gone: tell the owner from here.
+  notifyRunEnded(failed.id);
   return failed;
 }

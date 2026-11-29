@@ -2,13 +2,17 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { shortStage } from "./format";
-import { isActive, type StageJob } from "./job-types";
+import { isActive, type RerankOutcome, type StageJob } from "./job-types";
 
 /** What a page knows about one job, reported to the run signal. */
 export type RunReport = StageJob & {
   id: string;
   title: string;
   clipCount: number;
+  /** A re-rank's new set waits next to the earlier clips, and its size. */
+  choosing?: boolean;
+  newClipCount?: number;
+  rerankOutcome?: RerankOutcome;
 };
 
 /** A run this tab saw finish. */
@@ -17,6 +21,10 @@ export type FinishedRun = {
   title: string;
   status: "done" | "failed";
   clipCount: number;
+  /** The clips are a re-rank's new set, waiting to be chosen from. */
+  fresh: boolean;
+  /** A re-rank that made no new set (the previous clips stay). */
+  rerankOutcome: RerankOutcome;
   at: number;
 };
 
@@ -59,14 +67,27 @@ function report(jobs: RunReport[]) {
     const before = wasActive.get(job.id);
     wasActive.set(job.id, active);
     reports.set(job.id, job);
-    if (before && !active && (job.status === "done" || job.status === "failed"))
+    if (
+      before &&
+      !active &&
+      (job.status === "done" || job.status === "failed")
+    ) {
+      const outcome = job.rerankOutcome ?? null;
       finished = {
         id: job.id,
         title: job.title,
-        status: job.status,
-        clipCount: job.clipCount,
+        // The previous clips a re-rank kept are not this run's.
+        status: outcome === "failed" ? "failed" : job.status,
+        clipCount: outcome
+          ? 0
+          : job.choosing
+            ? (job.newClipCount ?? 0)
+            : job.clipCount,
+        fresh: !!job.choosing,
+        rerankOutcome: outcome,
         at: Date.now(),
       };
+    }
   }
   publish(finished);
   if (finished) for (const listener of finishListeners) listener(finished);

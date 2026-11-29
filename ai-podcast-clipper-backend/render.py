@@ -16,7 +16,8 @@ when it has one, and keeps the original audio (it used to be 16 kHz mono).
     pass 1        scene cuts + S3FD faces on batches of frames
     pass 2        face crops of each track -> LR-ASD scores -> who to follow, per frame,
                   then steadied: no crop change shorter than SPEAKER_MIN_HOLD_SECONDS
-                  inside a source shot (see steady_faces)
+                  inside a source shot (see steady_faces); camera.py then plans where the
+                  window sits: still framings, eased glides, cuts (CAMERA_MODE)
     pass 3        9:16 frames piped into FFmpeg: subtitles, audio fade, encode
 """
 
@@ -39,6 +40,7 @@ ASD_DIR = pathlib.Path(os.environ.get("ASD_DIR") or pathlib.Path(__file__).resol
 if str(ASD_DIR) not in sys.path:
     sys.path.insert(0, str(ASD_DIR))
 
+import camera  # noqa: E402
 import fast_asd  # noqa: E402
 import segments  # noqa: E402
 
@@ -373,6 +375,54 @@ def choose_faces(tracks: list[dict], scores: list, n_frames: int) -> list[dict |
     return chosen
 
 
+def quiet_mode() -> str:
+    """QUIET_FRAMING: what a frame shows when nobody's speaking score is >= 0.
+    'speaker' (default): stay on the person who spoke last in this shot, or on the only
+    face in it; 'only-face': the only face, else the whole frame; 'off': the whole frame
+    (the old rule)."""
+    mode = (os.environ.get("QUIET_FRAMING") or "speaker").strip().lower()
+    return mode if mode in ("speaker", "only-face", "off") else "speaker"
+
+
+def fill_quiet(candidates: list[list[dict]], chosen: list[dict | None], ranges: list[tuple[int, int]],
+               mode: str = "speaker") -> tuple[list[dict | None], dict]:
+    """Frames where nobody scores as speaking, inside each shot.
+
+    The old rule shows the whole frame (blurred fill) whenever no face scores >= 0. LR-ASD
+    scores a real speaker below 0 for whole stretches (a microphone in front of the mouth,
+    a profile, low light), so a one-person shot flipped between the close crop and the
+    whole frame every few seconds (65% of one 70 s clip). Now such a frame shows:
+    - the person who last spoke in this shot, while they are still tracked ('speaker'),
+      or, at the start of a shot, the first person who will speak in it;
+    - else the only face in the frame;
+    - else (several people, nobody speaking yet or ever) the whole frame, as before.
+    Returns the new choice and how many frames changed."""
+    out = list(chosen)
+    if mode == "off":
+        return out, {"quietFilled": 0}
+    filled = 0
+    for start, end in ranges:
+        for order in (range(start, end), range(end - 1, start - 1, -1)):
+            last = None
+            for i in order:
+                face = out[i]
+                if face is not None and not face.get("quiet"):
+                    last = face["track"]
+                    continue
+                if face is not None:
+                    continue
+                by_track = {c["track"]: c for c in candidates[i]}
+                pick = None
+                if mode == "speaker" and last is not None and last in by_track:
+                    pick = by_track[last]
+                elif len(by_track) == 1:
+                    pick = next(iter(by_track.values()))
+                if pick is not None:
+                    out[i] = dict(pick, quiet=True)
+                    filled += 1
+    return out, {"quietFilled": filled}
+
+
 # --------------------------------------------------------------------------- #
 # Steady speaker switching
 # --------------------------------------------------------------------------- #
@@ -457,6 +507,25 @@ def steady_faces(candidates: list[list[dict]], chosen: list[dict | None], ranges
             stats["shortStretches"] += 1
             stats["framesChanged"] += b - a
     return out, stats
+
+
+def camera_framing(candidates: list[list[dict]], chosen: list[dict | None], ranges: list[tuple[int, int]],
+                   width: int, height: int) -> tuple[list[dict | None], dict]:
+    """Where the 9:16 window sits on each frame ({"x": centre} or None for the whole frame):
+    camera.hold_switches (no camera-moving speaker change under SWITCH_MIN_SECONDS), then
+    camera.plan's still framings, glides and cuts; or the old per-frame face centre when
+    CAMERA_MODE=follow. Returns the framing and counts for the log."""
+    mode = camera.camera_mode()
+    if mode == "steady":
+        held, short = camera.hold_switches(candidates, chosen, ranges, width, height, camera.switch_min_frames(FPS))
+        path, stats = camera.plan(held, ranges, width, height, FPS)
+        stats.update(short)
+    else:
+        path, stats = camera.follow_path(chosen), {}
+    before = camera.motion_summary(camera.follow_path(chosen), width, height, FPS, ranges)
+    after = camera.motion_summary(path, width, height, FPS, ranges)
+    return ([{"x": x} if x is not None else None for x in path],
+            {"mode": mode, **stats, "follow": before, "steady": after})
 
 
 def count_switches(chosen: list[dict | None]) -> int:
@@ -937,8 +1006,11 @@ def render_clip(models, source: pathlib.Path, start: float, end: float, words: l
     if debug_dir is not None:
         fast_asd.save_debug(debug_dir, vid_tracks, scores)
     raw_chosen = choose_faces(vid_tracks, scores, n_frames)
-    chosen, steady = steady_faces(frame_candidates(vid_tracks, scores, n_frames), raw_chosen,
-                                  scene_ranges(scenes, n_frames), min_hold_frames())
+    candidates = frame_candidates(vid_tracks, scores, n_frames)
+    ranges = scene_ranges(scenes, n_frames)
+    voiced, quiet = fill_quiet(candidates, raw_chosen, ranges, quiet_mode())
+    chosen, steady = steady_faces(candidates, voiced, ranges, min_hold_frames())
+    framing, cam = camera_framing(candidates, chosen, ranges, width, height)
     timings["score"] = time.time() - t
     report("score", 1)
 
@@ -955,7 +1027,7 @@ def render_clip(models, source: pathlib.Path, start: float, end: float, words: l
     def encode(enc: str, chain: str, use_card: bool = False) -> None:
         used["card"] = use_card
         subs = work_dir / "subtitles_card.ass" if use_card else subtitles
-        encode_pass(segment, width, height, chosen, subs, duration, tmp_out, enc, tick, flashes, chain,
+        encode_pass(segment, width, height, framing, subs, duration, tmp_out, enc, tick, flashes, chain,
                     card if use_card else None, card_start)
 
     encoder, loudness = encode_with_fallbacks(encode, encoder, duration, loudness, card=card is not None)
@@ -969,8 +1041,9 @@ def render_clip(models, source: pathlib.Path, start: float, end: float, words: l
             "speakerFrames": followed, "encoder": encoder, "endCard": used["card"],
             "loudness": round(loudness["input_i"], 1) if loudness else None, "chosen": chosen, "rawChosen": raw_chosen,
             "switches": {"before": count_switches(raw_chosen), "after": count_switches(chosen),
-                         "sourceCuts": max(0, len(scene_ranges(scenes, n_frames)) - 1), **steady,
-                         "flashFrames": len(flashes)}}
+                         "sourceCuts": max(0, len(ranges) - 1), **steady, **quiet,
+                         "flashFrames": len(flashes)},
+            "camera": cam}
 
 
 def encode_with_fallbacks(encode, encoder: str, duration: float, loudness: dict | None,
