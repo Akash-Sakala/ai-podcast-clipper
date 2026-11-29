@@ -7,7 +7,8 @@ Laptop only (Pillow and the bundled Geist font; no redeploy for design changes).
 transparent 1080x1920 PNG per clip, the card drawn where it ends up; render.py lays it
 over the clip's last END_CARD_SECONDS (4.5) inside the clip's one encode, rising gently into
 place while the speaker keeps talking, and lifts the captions to just above it. Upload: /<job>/cards/
-clip_N.png, next to the footage; a clip without its card renders exactly as before.
+clip_N.png, in the same batch as the footage (phases.footage_on_modal); a clip without its card
+renders exactly as before.
 Settings: the app's "Credit card at the end" switch (settings.END_CARD, .env END_CARD).
 """
 
@@ -204,6 +205,16 @@ def make_cards(job: Job, moments: list, folder: pathlib.Path, thumbnail=None) ->
         draw_card(info, thumbnail, float(moment.get("start") or 0)).save(path, optimize=True)
         out.append((path, remote_card(job.id, index)))
     return out
+
+
+def card_files(job: Job, moments: list, folder: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
+    """make_cards that never raises: [] (and a log line) when the cards can't be drawn, so the
+    clips render without them. The caller uploads them (with the footage) and removes `folder`."""
+    try:
+        return make_cards(job, moments, folder)
+    except Exception as exc:  # noqa: BLE001
+        log(f"End cards skipped: {type(exc).__name__}: {exc}")
+        return []
 
 
 def cards_on_modal(job: Job, volume, moments: list, folder: pathlib.Path, upload) -> int:

@@ -250,38 +250,48 @@ def phase_one_done(job: Job, volume, first: dict, mode: str, timings: dict, star
 # --------------------------------------------------------------------------- #
 
 def footage_on_modal(job: Job, volume, video, moments: list, timings: dict) -> list | None:
-    """Cut and upload each clip's footage; returns [{"index", "targetUs"}] for render_clips,
-    or None after uploading the whole video instead (a video cutter.py does not handle)."""
+    """Cut and upload each clip's footage, together with the clips' end cards (endcard.py) in
+    one batch; returns [{"index", "targetUs"}] for render_clips, or None after uploading the
+    whole video instead (a video cutter.py does not handle), the cards with it."""
     folder = download_folder(job) / "footage"
+    cards_folder = download_folder(job) / "cards"
     set_progress(job, "clips")
     job.update(status="uploading", message="Preparing the clips")
-    started = time.time()
     try:
+        started = time.time()
+        cards = endcard.card_files(job, moments, cards_folder)
+        if cards:
+            timings["endCards"] = round(time.time() - started, 1)      # drawing them; they go up below
+        with_cards = " and the end cards" if cards else ""
+        started = time.time()
         try:
             pieces = cutter.make_footage(video, moments, folder)
         except (cutter.Unsupported, OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
             timings["cut"] = round(time.time() - started, 1)
             log(f"Uploading the whole video instead of clip footage: {exc}")
             started = time.time()
-            upload_files(job, volume, [(video, f"/{job.id}/input.mp4")], "clips", "the whole video")
+            upload_files(job, volume, [(video, f"/{job.id}/input.mp4"), *cards], "clips",
+                         f"the whole video{with_cards}")
             timings["upload"] = round(time.time() - started, 1)
             return None
         timings["cut"] = round(time.time() - started, 1)
         share = sum(p["bytes"] for p in pieces) / max(1, video.stat().st_size)
         log(f"Cut {len(pieces)} clip(s) in {timings['cut']:.1f}s: {share:.0%} of the video")
         started = time.time()
-        upload_files(job, volume, [(p["path"], segments.footage_remote(job.id, p["index"])) for p in pieces],
-                     "clips", "the clip footage")
+        upload_files(job, volume, [(p["path"], segments.footage_remote(job.id, p["index"])) for p in pieces]
+                     + cards, "clips", f"the clip footage{with_cards}")
         timings["clipUpload"] = round(time.time() - started, 1)
         return [{"index": p["index"], "targetUs": p["targetUs"]} for p in pieces]
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(cards_folder, ignore_errors=True)
 
 
 def render_on_modal(job: Job, functions: dict, first: dict, footage: list | None, timings: dict, saver,
                     volume=None) -> dict:
     """Phase 2 on Modal: render every moment, downloading each clip as it is ready. With the
-    volume, each clip's end card (endcard.py) goes up first; a clip without one renders as before."""
+    volume (the whole-video path, where no footage goes up), each clip's end card (endcard.py)
+    goes up first; elsewhere footage_on_modal sent the cards with the footage."""
     if volume is not None:
         started = time.time()
         if endcard.cards_on_modal(job, volume, first["moments"], download_folder(job) / "cards",
@@ -399,7 +409,7 @@ def two_phase_run(job: Job, volume, functions: dict, max_clips: int, mode: str, 
         raise RuntimeError("The video download stopped before the clips could be cut")
     timings["downloadWait"] = round(max(0.0, video_ready - (cloud.finished_at or video_ready)), 1)
     footage = footage_on_modal(job, volume, video, first["moments"], timings)
-    return merge_results(first, render_on_modal(job, functions, first, footage, timings, saver, volume))
+    return merge_results(first, render_on_modal(job, functions, first, footage, timings, saver))
 
 
 def process_on_modal(job: Job, max_clips: int, mode: str, timings: dict, saver=None, *, volume, context: dict,
@@ -463,7 +473,7 @@ def render_again_on_modal(job: Job, volume, moments: list, timings: dict, saver=
         saver.describe(moments)
     footage = footage_on_modal(job, volume, video, moments, timings)
     first = {"moments": moments}
-    return merge_results(first, render_on_modal(job, functions, first, footage, timings, saver, volume))
+    return merge_results(first, render_on_modal(job, functions, first, footage, timings, saver))
 
 
 def forget_download(job: Job, keep_video: bool) -> None:

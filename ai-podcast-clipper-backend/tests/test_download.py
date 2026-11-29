@@ -254,6 +254,10 @@ def test_upload_falls_back_to_a_plain_batch_when_progress_is_unavailable(tmp_pat
     job = jobstore.Job(make_job(tmp_path))
     transfer.upload_with_progress(_Volume(), tmp_path / "input.mp4", "/x/input.mp4", transfer.UploadProgress(job, 10))
     assert put == ["/x/input.mp4"]
+    put.clear()
+    transfer.upload_batch(_Volume(), [(tmp_path / "a.mp4", "/x/footage/a.mp4"), (tmp_path / "a.png", "/x/cards/a.png")],
+                          transfer.UploadProgress(job, 10))
+    assert put == ["/x/footage/a.mp4", "/x/cards/a.png"]                       # one plain batch, both files
 
 
 def test_upload_pieces_get_a_time_limit(monkeypatch, recwarn):

@@ -42,9 +42,10 @@ import {
  * Seconds of a run spent getting media to Modal. A two-phase run (it has "downloadWait")
  * downloads the YouTube video while the cloud transcribes and ranks, so only the wait
  * for the download after that counts, plus the audio, the cutting and the clip upload.
+ * The end cards (drawn, and on older runs also uploaded on their own) count here too.
  */
 function transferSeconds(t: LedgerRun["timings"]) {
-  const before = (t.replay ?? 0) + (t.upload ?? 0);
+  const before = (t.replay ?? 0) + (t.upload ?? 0) + (t.endCards ?? 0);
   if (typeof t.downloadWait !== "number") return before + (t.download ?? 0);
   return (
     before +
