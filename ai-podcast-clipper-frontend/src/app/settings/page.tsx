@@ -3,6 +3,7 @@ import NavHeader from "~/components/nav-header";
 import { SettingsPage } from "~/components/settings-page";
 import { Toaster } from "~/components/ui/sonner";
 import { readSettings } from "~/lib/app-settings";
+import { desktopNotifications } from "~/lib/runner";
 import { todayUsdInr } from "~/lib/fx";
 import { keptVideosSummary } from "~/lib/video-store";
 
@@ -24,6 +25,7 @@ export default async function SettingsRoute() {
           initialSettings={settings}
           rate={rate}
           initialKept={kept}
+          desktopNotifications={desktopNotifications()}
         />
       </main>
       <Toaster />

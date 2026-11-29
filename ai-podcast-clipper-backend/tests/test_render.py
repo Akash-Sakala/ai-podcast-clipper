@@ -504,3 +504,41 @@ def test_encode_pass_passes_subtitles_without_a_path(tmp_path, monkeypatch):
     assert vf == "ass=subtitles.ass"
     assert pathlib.Path(seen["cwd"]) == work.resolve()
     assert pathlib.Path(seen["cmd"][-1]).is_absolute()
+
+
+def test_fill_quiet_keeps_a_lone_speaker_in_the_crop():
+    # One person in the shot, scored below 0 for long stretches (a microphone in front of the mouth).
+    candidates, chosen = _plan([(0, 20), (None, 40), (0, 20)], 80)
+    out, stats = render.fill_quiet(candidates, chosen, render.scene_ranges(_scenes(n=80), 80))
+    assert _labels(out) == [0] * 80 and stats == {"quietFilled": 40}
+    assert all(c.get("quiet") for c in out[20:60]) and not out[0].get("quiet")
+
+
+def test_fill_quiet_stays_on_the_last_speaker_or_the_next_one():
+    # Two people: a pause after person 1 stays on 1; the shot's quiet start shows its first speaker (0).
+    candidates, chosen = _plan([(None, 10), (0, 20), (1, 20), (None, 15)], 65)
+    out, _ = render.fill_quiet(candidates, chosen, render.scene_ranges(_scenes(n=65), 65))
+    assert _labels(out) == [0] * 30 + [1] * 35
+
+
+def test_fill_quiet_modes_and_limits():
+    candidates, chosen = _plan([(None, 30)], 30, present={0: range(30), 1: range(30)})
+    ranges = render.scene_ranges(_scenes(n=30), 30)
+    assert _labels(render.fill_quiet(candidates, chosen, ranges)[0]) == [None] * 30   # nobody ever speaks
+    candidates, chosen = _plan([(0, 20), (None, 20)], 40)
+    two = [c + [dict(c[0], track=9)] for c in candidates]                             # a second face
+    assert _labels(render.fill_quiet(two, chosen, ranges[:0] + [(0, 40)], "only-face")[0])[20:] == [None] * 20
+    assert _labels(render.fill_quiet(candidates, chosen, [(0, 40)], "off")[0])[20:] == [None] * 20
+    # never across a source cut: a quiet new shot does not inherit the previous shot's speaker
+    candidates, chosen = _plan([(0, 20), (None, 20)], 40, present={0: range(20), 1: range(20, 40), 2: range(20, 40)})
+    out, _ = render.fill_quiet(candidates, chosen, render.scene_ranges(_scenes(20, n=40), 40))
+    assert _labels(out)[20:] == [None] * 20
+
+
+def test_quiet_mode_setting(monkeypatch):
+    monkeypatch.delenv("QUIET_FRAMING", raising=False)
+    assert render.quiet_mode() == "speaker"
+    monkeypatch.setenv("QUIET_FRAMING", "Off")
+    assert render.quiet_mode() == "off"
+    monkeypatch.setenv("QUIET_FRAMING", "wide")
+    assert render.quiet_mode() == "speaker"

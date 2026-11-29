@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Loader2, Minus, Plus, Trash2 } from "lucide-react";
+import { Bell, Check, Loader2, Minus, Plus, Send, Trash2 } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -14,6 +14,7 @@ import {
 } from "~/lib/settings-types";
 import { cn } from "~/lib/utils";
 import type { KeptVideos } from "~/lib/video-store";
+import { PERMISSION_EVENT, showNotification } from "./run-signal-effects";
 import { Segmented } from "./ui/segmented";
 
 type Key = keyof AppSettings;
@@ -55,10 +56,13 @@ export function SettingsPage({
   initialSettings,
   rate,
   initialKept,
+  desktopNotifications = false,
 }: {
   initialSettings: AppSettings;
   rate: UsdInr | null;
   initialKept: KeptVideos;
+  /** "Video done" notifications come from Windows (runner.ts), not the browser. */
+  desktopNotifications?: boolean;
 }) {
   const [settings, setSettings] = useState(initialSettings);
   /** What the server last confirmed: a failed save puts its rows back to this. */
@@ -146,28 +150,16 @@ export function SettingsPage({
     };
   }, []);
 
-  // The browser asks for permission only when the switch is turned on, never on load.
-  const [blocked, setBlocked] = useState<"blocked" | "unsupported" | null>(
-    null,
-  );
-  useEffect(() => {
-    if (!("Notification" in window)) setBlocked("unsupported");
-    else if (Notification.permission === "denied") setBlocked("blocked");
-  }, []);
+  // On Windows the runner shows a Windows notification when a video is done (notify.py),
+  // so it reaches a minimised or closed app. Elsewhere the app's pages show a browser
+  // notification, which needs this browser's permission: asked only when the switch is
+  // turned on or Allow is pressed.
+  const permission = useNotificationPermission();
   const setNotify = async (on: boolean) => {
-    if (!on) return update({ notifyWhenDone: false });
-    if (!("Notification" in window)) return setBlocked("unsupported");
-    const permission = await Notification.requestPermission();
-    if (permission !== "granted") return setBlocked("blocked");
-    setBlocked(null);
-    update({ notifyWhenDone: true });
+    if (on && !desktopNotifications && permission.state === "default")
+      await permission.request();
+    update({ notifyWhenDone: on });
   };
-  const notifyText =
-    blocked === "unsupported"
-      ? "This browser can't show notifications."
-      : blocked === "blocked"
-        ? "Notifications are blocked for this site. Allow them in the browser's site settings, then turn this on."
-        : "A browser notification when a video finishes or fails while Podcast Clipper is open in a background tab.";
 
   const weight = Math.round(settings.replayWeight * 100);
   const rateText = rate
@@ -208,7 +200,11 @@ export function SettingsPage({
       <Group title="Notifications">
         <Row
           title="Notify me when a video is done"
-          description={notifyText}
+          description={
+            desktopNotifications
+              ? "When a video or re-rank finishes or fails, Windows tells you with a sound, even with the app minimised or closed or a video playing full screen. Not while you are looking at the app: it says so on the page."
+              : "When a video or re-rank finishes or fails, a notification from this browser while Podcast Clipper is open in a background tab."
+          }
           status={statusFor("notifyWhenDone")}
         >
           <Toggle
@@ -217,6 +213,12 @@ export function SettingsPage({
             onChange={(on) => void setNotify(on)}
           />
         </Row>
+        {settings.notifyWhenDone &&
+          (desktopNotifications ? (
+            <DesktopNotifyRow />
+          ) : (
+            <BrowserNotifyRow permission={permission} />
+          ))}
       </Group>
 
       <Group title="Choosing clips">
@@ -328,6 +330,151 @@ export function SettingsPage({
         </button>
       </div>
     </div>
+  );
+}
+
+type PermissionState = NotificationPermission | "unsupported";
+
+/** This browser's notification permission, read again whenever the page comes back. */
+function useNotificationPermission() {
+  const [state, setState] = useState<PermissionState>("default");
+  useEffect(() => {
+    const read = () =>
+      setState(
+        "Notification" in window ? Notification.permission : "unsupported",
+      );
+    read();
+    window.addEventListener("focus", read);
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      window.removeEventListener("focus", read);
+      document.removeEventListener("visibilitychange", read);
+    };
+  }, []);
+  const request = async () => {
+    if (!("Notification" in window)) return;
+    const answer = await Notification.requestPermission();
+    setState(answer);
+    // The page's presence report (run-signal-effects.tsx) says what it can do now.
+    window.dispatchEvent(new Event(PERMISSION_EVENT));
+  };
+  return { state, request };
+}
+
+const SMALL_BUTTON =
+  "text-foreground/80 hover:text-foreground hover:bg-muted press inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium whitespace-nowrap disabled:pointer-events-none disabled:opacity-50 pointer-coarse:h-11";
+
+/** What this browser does with the notifications, with Allow and Send a test. */
+function BrowserNotifyRow({
+  permission,
+}: {
+  permission: ReturnType<typeof useNotificationPermission>;
+}) {
+  const [testing, setTesting] = useState(false);
+  const description =
+    permission.state === "granted"
+      ? "Allowed."
+      : permission.state === "denied"
+        ? `Blocked for this site. Allow notifications for ${window.location.host} in the browser's site settings.`
+        : permission.state === "unsupported"
+          ? "This browser can't show notifications."
+          : "Not allowed yet.";
+
+  const test = () => {
+    setTesting(true);
+    const shown = showNotification(
+      "Notifications are on",
+      "This is how Podcast Clipper tells you a video is done.",
+      { tag: "test", href: "/settings" },
+    );
+    if (shown) toast.success("Test sent");
+    else
+      toast.error("Couldn't send a test", {
+        description: "This browser isn't allowed to show notifications.",
+      });
+    setTesting(false);
+  };
+
+  return (
+    <Row title="In this browser" description={description} stackOnPhone>
+      <div className="flex items-center gap-2">
+        {permission.state === "default" && (
+          <button
+            type="button"
+            onClick={() => void permission.request()}
+            className={SMALL_BUTTON}
+          >
+            <Bell className="size-4" aria-hidden />
+            Allow
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={test}
+          disabled={testing || permission.state !== "granted"}
+          className={SMALL_BUTTON}
+        >
+          {testing ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden />
+          ) : (
+            <Send className="size-4" aria-hidden />
+          )}
+          Send a test
+        </button>
+      </div>
+    </Row>
+  );
+}
+
+/** Windows notifications: a test that says whether Windows really showed it. */
+function DesktopNotifyRow() {
+  const [testing, setTesting] = useState(false);
+  const test = async () => {
+    setTesting(true);
+    try {
+      const response = await fetch("/api/settings/notify-test", {
+        method: "POST",
+      });
+      const { windows } = response.ok
+        ? ((await response.json()) as { windows?: boolean })
+        : { windows: false };
+      if (windows)
+        toast.success("Windows showed the test notification", {
+          description: "It is in the notification centre too.",
+        });
+      else
+        toast.error("Windows didn't show it", {
+          description:
+            "Check that notifications are on for Podcast Clipper in Windows Settings > System > Notifications. Details are in stats\\notify.log in the data folder.",
+        });
+    } catch {
+      toast.error("Couldn't send a test", {
+        description: "Is the app still running?",
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
+  return (
+    <Row
+      title="Test"
+      description="Shows the notification a finished video brings, with a sound. It is an important notification: the first one asks to be allowed, then it gets through Do not disturb, also over full-screen videos, for Podcast Clipper only (Settings > System > Notifications > Podcast Clipper > Allow app to send important notifications)."
+      stackOnPhone
+    >
+      <button
+        type="button"
+        onClick={() => void test()}
+        disabled={testing}
+        className={SMALL_BUTTON}
+      >
+        {testing ? (
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+        ) : (
+          <Send className="size-4" aria-hidden />
+        )}
+        Send a test
+      </button>
+    </Row>
   );
 }
 

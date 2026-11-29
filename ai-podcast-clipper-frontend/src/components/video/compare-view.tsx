@@ -3,7 +3,7 @@
 import { Layers, Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { plural } from "~/lib/format";
+import { currentStage, plural } from "~/lib/format";
 import type { ClipDetail, ClipSet, Job } from "~/lib/job-types";
 import { ClipCard } from "../clip-card";
 import { clipTitle } from "../clip-details";
@@ -13,6 +13,7 @@ import {
   type ClipPick,
   type useComparisonSelection,
 } from "./compare-selection";
+import { ClipPlaces, LiveClips } from "./live-clips";
 
 const GRID = "grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5";
 
@@ -297,7 +298,12 @@ export function CompareView({
  */
 export function RerankProgressView({ job }: { job: Job }) {
   const live = job.liveClipsSet === "new" ? (job.liveClips ?? []) : [];
-  const total = Math.max(job.progress?.total ?? 0, live.length);
+  const planned = job.plannedClips ?? null;
+  const total = Math.max(
+    planned?.length ?? 0,
+    job.progress?.total ?? 0,
+    live.length,
+  );
   const previousDetails = new Map(
     (job.clipDetails ?? []).map((d) => [d.name, d]),
   );
@@ -312,27 +318,21 @@ export function RerankProgressView({ job }: { job: Job }) {
               : "They appear here as they are saved"
           }
         />
-        {total > 0 && (
-          <div className={GRID}>
-            {live.map((detail) => (
-              <ClipCard
-                key={`new-${detail.name}-${clipVersionOf(job, "new", detail.name)}`}
-                jobId={job.id}
-                clip={detail.name}
-                set="new"
-                version={clipVersionOf(job, "new", detail.name)}
-                detail={detail}
-                replayWeight={job.ranking?.replay?.weight}
-              />
-            ))}
-            {Array.from({ length: total - live.length }, (_, i) => (
-              <div
-                key={`pending-${i}`}
-                aria-hidden
-                className="bg-muted aspect-[9/16] rounded-lg"
-              />
-            ))}
-          </div>
+        {/* The same places as a first run: shimmering while Gemini ranks, then one per
+            clip with its rank and title, each turning into the clip when it is saved. */}
+        {live.length || planned?.length ? (
+          <LiveClips
+            jobId={job.id}
+            saved={live}
+            planned={planned}
+            total={job.progress?.total ?? 0}
+            stage={currentStage(job)}
+            versionOf={(clip) => clipVersionOf(job, "new", clip)}
+            replayWeight={job.ranking?.replay?.weight}
+            set="new"
+          />
+        ) : (
+          <ClipPlaces />
         )}
       </section>
       <section aria-label="Previous clips">
