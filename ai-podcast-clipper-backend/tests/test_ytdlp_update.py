@@ -93,18 +93,26 @@ def test_download_options_use_the_logger():
 # When a check is due
 # --------------------------------------------------------------------------- #
 
+CLOCK = 1_795_000_000.0       # a fixed "now": parametrize values are built when the tests are collected,
+                              # minutes before a long suite reaches them
+
+
+def at(seconds_ago: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(CLOCK - seconds_ago))
+
+
 @pytest.mark.parametrize("status, due", [
     ({}, True),
-    ({"checkedAt": iso(10 * 3600)}, False),
-    ({"checkedAt": iso(21 * 3600)}, True),
-    ({"checkedAt": iso(2 * 3600), "troubleSince": iso(3600)}, True),
-    ({"checkedAt": iso(30 * 60), "troubleSince": iso(600)}, False),
-    ({"checkedAt": iso(15 * 60), "troubleSince": iso(600), "troubleFailed": True}, True),
-    ({"checkedAt": iso(5 * 60), "troubleSince": iso(60), "troubleFailed": True}, False),
+    ({"checkedAt": at(10 * 3600)}, False),
+    ({"checkedAt": at(21 * 3600)}, True),
+    ({"checkedAt": at(2 * 3600), "troubleSince": at(3600)}, True),
+    ({"checkedAt": at(30 * 60), "troubleSince": at(600)}, False),
+    ({"checkedAt": at(15 * 60), "troubleSince": at(600), "troubleFailed": True}, True),
+    ({"checkedAt": at(5 * 60), "troubleSince": at(60), "troubleFailed": True}, False),
     ({"checkedAt": "not a date"}, True),
 ])
 def test_is_due(status, due):
-    assert ytdlp_update.is_due(status) is due
+    assert ytdlp_update.is_due(status, now=CLOCK) is due
 
 
 # --------------------------------------------------------------------------- #
