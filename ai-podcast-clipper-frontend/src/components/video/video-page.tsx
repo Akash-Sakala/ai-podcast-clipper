@@ -22,6 +22,7 @@ import {
   failedStepIndex,
   failureSentence,
   fallbackCount,
+  youtubeTroubleText,
 } from "~/lib/format";
 import { jobsChanged, useJob } from "~/lib/job-sync";
 import { isActive, rerankOutcome, type Job } from "~/lib/job-types";
@@ -431,6 +432,10 @@ export function VideoPage({
                 : `Gemini was busy, so ${fallbacks} of these clips ${fallbacks === 1 ? "was" : "were"} picked without it.`}{" "}
               Re-rank to try Gemini again.
             </Notice>
+          )}
+
+          {job.youtubeTrouble && !active && !comparing && (
+            <Notice>{youtubeTroubleText(job.youtubeTrouble)}</Notice>
           )}
 
           {replay?.available && job.clips.length > 0 && (

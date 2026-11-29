@@ -6,16 +6,18 @@ import { readSettings } from "~/lib/app-settings";
 import { desktopNotifications } from "~/lib/runner";
 import { todayUsdInr } from "~/lib/fx";
 import { keptVideosSummary } from "~/lib/video-store";
+import { readYtdlpStatus } from "~/lib/ytdlp-status";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Settings | Podcast Clipper" };
 
 export default async function SettingsRoute() {
-  const [settings, rate, kept] = await Promise.all([
+  const [settings, rate, kept, ytdlp] = await Promise.all([
     readSettings(),
     todayUsdInr(),
     keptVideosSummary(),
+    readYtdlpStatus(),
   ]);
   return (
     <div className="flex min-h-screen flex-col">
@@ -25,6 +27,7 @@ export default async function SettingsRoute() {
           initialSettings={settings}
           rate={rate}
           initialKept={kept}
+          ytdlp={ytdlp}
           desktopNotifications={desktopNotifications()}
         />
       </main>

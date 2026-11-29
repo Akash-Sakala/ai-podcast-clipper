@@ -1,4 +1,4 @@
-import type { Job, ProgressStage, StageJob } from "./job-types";
+import type { Job, ProgressStage, StageJob, YoutubeTrouble } from "./job-types";
 
 export function relativeTime(iso: string, now = Date.now()) {
   const seconds = Math.max(0, (now - new Date(iso).getTime()) / 1000);
@@ -336,4 +336,21 @@ export function fallbackCount(job: Job) {
   return (job.clipDetails ?? []).filter(
     (d) => d.source === "fallback" || d.source === "replay",
   ).length;
+}
+
+/**
+ * The video page's note when yt-dlp couldn't fully read YouTube's player for this
+ * video's download (the runner's job.json "youtubeTrouble").
+ */
+export function youtubeTroubleText(trouble: YoutubeTrouble) {
+  const version = trouble.ytdlp ? `yt-dlp ${trouble.ytdlp}` : "yt-dlp";
+  const start = `YouTube changed its player and ${version} can't fully read it yet`;
+  if (trouble.failed)
+    return `${start}, so the download failed. Try again in about 10 minutes: the app checks for a newer yt-dlp first.`;
+  const next = "The next YouTube video checks for a newer yt-dlp first.";
+  if (trouble.height && trouble.height >= 1080)
+    return `${start}. This video still came down at ${trouble.height}p, so its clips are not affected. ${next}`;
+  if (trouble.height)
+    return `${start}, so this video came down at only ${trouble.height}p and its clips may be less sharp. ${next}`;
+  return `${start}. ${next}`;
 }
