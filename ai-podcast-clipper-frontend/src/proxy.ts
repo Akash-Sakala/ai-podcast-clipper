@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
+ * Next.js's proxy (called middleware before Next 16): runs before every request.
+ *
  * The app listens on 127.0.0.1 only, but any web page open in the same browser can still
  * send requests to it. Two checks keep other sites out:
  * - the Host must be this laptop (a site that points its own name at 127.0.0.1, DNS
@@ -25,7 +27,7 @@ function refuse(reason: string) {
   return NextResponse.json({ error: reason }, { status: 403 });
 }
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const host = request.headers.get("host");
   const hostname = hostnameOf(host);
   if (!hostname || !LOCAL_HOSTS.has(hostname)) {

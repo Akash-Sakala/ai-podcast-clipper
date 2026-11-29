@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  ChevronRight,
-  RotateCcw,
-  Search,
-  Upload,
-  X,
-  Youtube,
-} from "lucide-react";
+import { ChevronRight, RotateCcw, Search, Upload, X } from "lucide-react";
 import { m } from "motion/react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -18,6 +11,7 @@ import { cn } from "~/lib/utils";
 import { RelativeTime } from "./relative-time";
 import { ActionButton } from "./video/action-button";
 import { MiniRail } from "./video/progress-strip";
+import { YouTubeIcon } from "./youtube-icon";
 
 /** With more videos than this, a search box appears above the list. */
 const SEARCH_FROM = 10;
@@ -124,7 +118,7 @@ function RowStatus({
 function Thumbnail({ job }: { job: JobSummary }) {
   const [failed, setFailed] = useState(false);
   const seconds = job.durationSeconds;
-  const Icon = job.source === "youtube" ? Youtube : Upload;
+  const Icon = job.source === "youtube" ? YouTubeIcon : Upload;
 
   return (
     <div className="bg-muted relative aspect-video w-24 shrink-0 overflow-hidden rounded-md sm:w-36">

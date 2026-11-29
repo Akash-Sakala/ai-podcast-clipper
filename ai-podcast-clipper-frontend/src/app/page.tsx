@@ -1,13 +1,13 @@
 import { DashboardClient } from "~/components/dashboard-client";
 import NavHeader from "~/components/nav-header";
 import { Toaster } from "~/components/ui/sonner";
-import { listJobSummaries } from "~/lib/jobs";
+import { listJobSummaries, serverTime } from "~/lib/jobs";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   // Taken before the read: the browser keeps whichever copy of the list is newer.
-  const servedAt = Date.now();
+  const servedAt = serverTime();
   const jobs = await listJobSummaries();
 
   return (

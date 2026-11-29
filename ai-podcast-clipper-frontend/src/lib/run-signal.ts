@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { shortStage } from "./format";
 import { isActive, type RerankOutcome, type StageJob } from "./job-types";
 
@@ -108,15 +108,18 @@ function forget(ids: string[]) {
  * that adds a video is still heard. Everything is forgotten on unmount.
  */
 export function useRunReport(jobs: RunReport[]) {
-  const [shown] = useState(() => ({ ids: [] as string[] }));
+  const shown = useRef<string[]>([]);
   useEffect(() => {
     const ids = new Set(jobs.map((job) => job.id));
-    const gone = shown.ids.filter((id) => !ids.has(id));
-    shown.ids = [...ids];
+    const gone = shown.current.filter((id) => !ids.has(id));
+    shown.current = [...ids];
     if (gone.length) forget(gone);
     report(jobs);
-  }, [jobs, shown]);
-  useEffect(() => () => forget(shown.ids), [shown]);
+  }, [jobs]);
+  useEffect(() => {
+    const known = shown;
+    return () => forget(known.current);
+  }, []);
 }
 
 export function useRunSignal(): RunSignal {

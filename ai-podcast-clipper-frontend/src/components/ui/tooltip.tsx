@@ -54,6 +54,11 @@ export function Tooltip({
   const longPressed = useRef(false);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // Disabled while showing (the control's panel opened): hidden now, in this render.
+  if (disabled && open) {
+    setOpen(false);
+    setPos(null);
+  }
 
   const hide = useCallback(() => {
     window.clearTimeout(timer.current);
@@ -70,8 +75,8 @@ export function Tooltip({
   }, [disabled, media, hide]);
 
   useEffect(() => {
-    if (disabled) hide();
-  }, [disabled, hide]);
+    if (disabled) window.clearTimeout(timer.current); // a pending show stays cancelled
+  }, [disabled]);
 
   useEffect(
     () => () => {

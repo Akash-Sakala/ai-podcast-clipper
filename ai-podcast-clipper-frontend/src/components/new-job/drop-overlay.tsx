@@ -11,11 +11,10 @@ import { cn } from "~/lib/utils";
  */
 export function useWindowFileDrag(enabled: boolean) {
   const [dragging, setDragging] = useState(false);
+  // Turned off mid-drag: the drag's end is no longer heard, so forget it now.
+  if (!enabled && dragging) setDragging(false);
   useEffect(() => {
-    if (!enabled) {
-      setDragging(false);
-      return;
-    }
+    if (!enabled) return;
     const hasFiles = (event: DragEvent) =>
       Array.from(event.dataTransfer?.types ?? []).includes("Files");
     const onEnter = (event: DragEvent) => {
@@ -38,7 +37,7 @@ export function useWindowFileDrag(enabled: boolean) {
       window.removeEventListener("dragend", onEnd);
     };
   }, [enabled]);
-  return dragging;
+  return enabled && dragging;
 }
 
 /**

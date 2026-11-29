@@ -35,6 +35,14 @@ const details = new Map<string, Stamped<Job>>();
 let listAt = -Infinity;
 let listSnapshot: JobSummary[] = [];
 const EMPTY_LIST: JobSummary[] = [];
+/**
+ * The list with the server time of its read, as one snapshot: a page decides between the
+ * store's list and its own from both together, so hydration (which reads the server
+ * snapshot) can't pair the empty server list with a client-side read time.
+ */
+type ListView = { list: JobSummary[]; at: number };
+let listView: ListView = { list: listSnapshot, at: listAt };
+const SERVER_LIST_VIEW: ListView = { list: EMPTY_LIST, at: -Infinity };
 const listeners = new Set<() => void>();
 /** Jobs whose page is open (how many times), so a list change re-reads them. */
 const watched = new Map<string, number>();
@@ -56,6 +64,8 @@ function emit() {
     next.length !== listSnapshot.length ||
     next.some((job, i) => job !== listSnapshot[i]);
   if (changed) listSnapshot = next;
+  if (listView.list !== listSnapshot || listView.at !== listAt)
+    listView = { list: listSnapshot, at: listAt };
   for (const listener of listeners) listener();
 }
 
@@ -239,13 +249,13 @@ export function jobsChanged(id?: string) {
  * while the store has nothing as new. The page's list is added to the store.
  */
 export function useJobs(initial: JobSummary[], servedAt: number) {
-  const list = useSyncExternalStore(
+  const view = useSyncExternalStore(
     subscribe,
-    () => listSnapshot,
-    () => EMPTY_LIST,
+    () => listView,
+    () => SERVER_LIST_VIEW,
   );
   useEffect(() => applyList(initial, servedAt), [initial, servedAt]);
-  return listAt >= servedAt ? list : initial;
+  return view.at >= servedAt ? view.list : initial;
 }
 
 /** Every job the tab knows of (for the header logo, the tab title and notifications). */

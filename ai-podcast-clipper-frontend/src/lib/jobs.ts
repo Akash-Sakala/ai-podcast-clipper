@@ -169,3 +169,11 @@ export function rerankNeedsFile(job: Job) {
     keptVideoPath(job.id) === null
   );
 }
+
+/**
+ * The server's clock for a page's `servedAt` (lib/job-sync.ts: the newer copy of a job
+ * wins). A server component renders once per request, so reading the clock there is safe.
+ */
+export function serverTime() {
+  return Date.now();
+}

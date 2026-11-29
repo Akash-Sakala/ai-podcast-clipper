@@ -17,6 +17,7 @@ import {
 } from "./clip-details";
 import { IconButton } from "./ui/icon-button";
 import { useOpenClip } from "./video/clip-viewer";
+import { useLatest } from "~/lib/use-latest";
 
 /** A hovered poster starts its muted preview after this long (a mouse only). */
 const PREVIEW_DELAY_MS = 400;
@@ -46,8 +47,7 @@ function ScoreBadge({
   const viewport = useRef(0);
   const pinned = useRef(false);
   const root = useRef<HTMLDivElement>(null);
-  const isOpen = useRef(false);
-  isOpen.current = open;
+  const isOpen = useLatest(open);
   const tipId = useId();
 
   useEffect(() => {
@@ -58,7 +58,7 @@ function ScoreBadge({
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, []);
+  }, [isOpen]);
 
   const close = () => {
     pinned.current = false;
@@ -113,7 +113,7 @@ function ScoreBadge({
         aria-label={`Rank ${rank}${score != null ? `, score ${score} of 100` : ""}${isFallback(detail) ? ", picked without Gemini" : ""}. Show score details`}
         onFocus={show}
         onBlur={(e) => {
-          if (!root.current?.contains(e.relatedTarget as Node | null)) close();
+          if (!root.current?.contains(e.relatedTarget)) close();
         }}
         onClick={() => {
           if (open && pinned.current) return close();

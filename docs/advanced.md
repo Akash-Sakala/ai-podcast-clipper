@@ -365,7 +365,7 @@ Run them with `powershell -ExecutionPolicy Bypass -File ...`. The app also has a
 
 ## Only this computer
 
-The server listens on 127.0.0.1 only, and `src/middleware.ts` refuses everything else a browser could send it: a request whose Host is not `127.0.0.1`, `localhost` or `[::1]` (a site that points its own name at this computer, DNS rebinding) gets 403, and any request that changes something (anything but GET, HEAD, OPTIONS) must come from the app's own pages (`Sec-Fetch-Site` same-origin and a matching `Origin`), so a web page you visit can't start a paid run or delete a video.
+The server listens on 127.0.0.1 only, and `src/proxy.ts` (Next.js's proxy, formerly middleware) refuses everything else a browser could send it: a request whose Host is not `127.0.0.1`, `localhost` or `[::1]` (a site that points its own name at this computer, DNS rebinding) gets 403, and any request that changes something (anything but GET, HEAD, OPTIONS) must come from the app's own pages (`Sec-Fetch-Site` same-origin and a matching `Origin`), so a web page you visit can't start a paid run or delete a video.
 
 ## Cancel or delete a video
 
@@ -387,7 +387,7 @@ python -m pytest tests -q
 ruff check .
 ```
 
-`requirements-dev.txt` has everything the offline suite needs, including `imageio-ffmpeg` (through `requirements-local.txt`); the footage tests also need `ffprobe` on the PATH and skip without them. Their exact-match checks run only when the `ffmpeg` on the PATH (or `FFMPEG_BIN`) is 4.4-6.x like Modal's, because it plays the render container; with a newer one they skip. The torch tests (batched S3FD and LR-ASD) skip without torch (CPU wheels: see the file). Settings for both tools are in `pyproject.toml`. [CI](../.github/workflows/ci.yml) runs the backend (ruff, pytest) and the frontend (`tsc`, `npm run lint`, `npm run format:check`, `npm run build`) on every push.
+`requirements-dev.txt` has everything the offline suite needs, including `imageio-ffmpeg` (through `requirements-local.txt`); the footage tests also need `ffprobe` on the PATH and skip without them. Their exact-match checks run only when the `ffmpeg` on the PATH (or `FFMPEG_BIN`) is 4.4-6.x like Modal's, because it plays the render container; with a newer one they skip. The torch tests (batched S3FD and LR-ASD) skip without torch (CPU wheels: see the file). Settings for both tools are in `pyproject.toml`. Frontend versions: everything is on its latest release except TypeScript, which stays on 6.0 until typescript-eslint supports 7; `package.json` `overrides` let three plugins inside eslint-config-next (react, jsx-a11y, import) use ESLint 10, which they run on but have not declared yet, so `npm ci` prints no peer warnings. Remove those overrides once the plugins declare ESLint 10. [CI](../.github/workflows/ci.yml) runs the backend (ruff, pytest) and the frontend (`tsc`, `npm run lint`, `npm run format:check`, `npm run build`) on every push.
 
 ## YouTube cookies
 

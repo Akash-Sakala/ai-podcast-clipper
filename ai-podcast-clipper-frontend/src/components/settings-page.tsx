@@ -2,7 +2,7 @@
 
 import { Bell, Check, Loader2, Minus, Plus, Send, Trash2 } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { UsdInr } from "~/lib/job-types";
 import { duration, ease } from "~/lib/motion";
@@ -77,16 +77,7 @@ export function SettingsPage({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<Partial<AppSettings>>({});
 
-  // Saves shortly after the last change (the slider fires many changes).
-  const update = (change: Partial<AppSettings>) => {
-    setSettings((s) => ({ ...s, ...change }));
-    pending.current = { ...pending.current, ...change };
-    setStatus(null);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void save(), 400);
-  };
-
-  const save = async () => {
+  const save = useCallback(async () => {
     const change = pending.current;
     pending.current = {};
     const keys = Object.keys(change) as Key[];
@@ -121,7 +112,19 @@ export function SettingsPage({
         `Couldn't save ${keys.map((key) => NAMES[key]).join(", ")}. Is the app still running?`,
       );
     }
-  };
+  }, []);
+
+  // Saves shortly after the last change (the slider fires many changes).
+  const update = useCallback(
+    (change: Partial<AppSettings>) => {
+      setSettings((s) => ({ ...s, ...change }));
+      pending.current = { ...pending.current, ...change };
+      setStatus(null);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => void save(), 400);
+    },
+    [save],
+  );
 
   /** The mark for the row of `key`: "Saved" for a moment, or the error with Retry. */
   const statusFor = (key: Key) =>

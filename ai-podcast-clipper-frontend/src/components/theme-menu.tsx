@@ -5,6 +5,7 @@ import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "~/lib/utils";
 import { Popover } from "./popover";
+import { useMounted } from "~/lib/use-mounted";
 
 const OPTIONS = [
   { value: "light", label: "Light", icon: Sun },
@@ -14,8 +15,7 @@ const OPTIONS = [
 
 export function ThemeMenu() {
   const { theme, resolvedTheme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const mounted = useMounted();
 
   // The icon turns in only when the theme changes after the page loaded, not on load.
   const shownTheme = useRef(resolvedTheme);

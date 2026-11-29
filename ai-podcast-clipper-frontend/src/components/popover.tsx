@@ -87,9 +87,10 @@ export function Popover({
     };
   }, [open]);
 
+  // Looked up by id, not through the ref: `close` is handed to the panel's render function.
   const close = () => {
     setOpen(false);
-    button.current?.focus();
+    document.getElementById(`${id}-trigger`)?.focus();
   };
 
   return (
@@ -105,6 +106,7 @@ export function Popover({
       <Tooltip label={label} disabled={open}>
         <button
           ref={button}
+          id={`${id}-trigger`}
           type="button"
           aria-label={label}
           aria-haspopup={role}
