@@ -37,7 +37,7 @@ Forked from [Andreaswt/ai-podcast-clipper-saas](https://github.com/Andreaswt/ai-
 - Clips: a full-screen viewer (keyboard, swipe, linkable), muted hover previews, post text with copy and "posted" marks, a ZIP of all clips.
 - Re-rank (reuses the transcript and the kept video, then lets you keep the best of both sets, clip by clip), Try again (resumes downloads, reuses the transcript, fetches clips kept on Modal), Render again, Cancel and Delete.
 - Stats: Modal's monthly bill, cost and time per run and per stage, Gemini spend, from a run ledger (`data/stats/runs.jsonl`) that survives deleting a video; costs in dollars or rupees.
-- Settings with per-control "Saved" feedback; light and dark themes; motion tokens, tooltips and 44 px touch targets; one live copy of the jobs shared by every page and tab.
+- Settings in three groups (Clips, App, Storage) with one Viewer replays control and per-control "Saved" feedback; light and dark themes; motion tokens, tooltips and 44 px touch targets; one live copy of the jobs shared by every page and tab.
 - A launcher and desktop shortcut (`scripts/clipper.ps1`), an installable app window, requests from other sites refused (`src/proxy.ts`), data outside OneDrive.
 
 **Tooling**
@@ -79,3 +79,4 @@ Forked from [Andreaswt/ai-podcast-clipper-saas](https://github.com/Andreaswt/ai-
 - 2026-11-29 `docs/crisp-docs`: README, CHANGES and advanced.md tightened; the finished UI plan archived
 - 2026-11-29 `chore/code-health`: developer tools moved to `tools/`, ranking split into stages, broad error handling narrowed or explained, runner start-up code shared
 - 2026-11-29 `chore/upgrade-next16`: Next 16, ESLint 10, lucide-react 1, TypeScript 6 and the rest of the frontend at their latest versions; code fixed for React's stricter hook rules and a hydration mismatch
+- 2026-12-01 `feat/settings-declutter`: Settings in three groups; Most replayed and audience weight merged into Viewer replays (Off, Light, Balanced, Strong); the notification test inside its row; the YouTube downloader row only when it needs attention; the rupee rate moved to the Stats page

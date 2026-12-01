@@ -33,6 +33,38 @@ export const DEFAULT_SETTINGS: AppSettings = {
 export const MAX_CLIPS_RANGE = [3, 8] as const;
 export const REPLAY_WEIGHT_MAX = 0.6;
 
+/**
+ * "Viewer replays" on the Settings page: one control for Most replayed and the
+ * audience weight. Off turns Most replayed off; the others turn it on at that weight.
+ */
+export type ReplayStep = "off" | "light" | "balanced" | "strong";
+
+export const REPLAY_STEPS: readonly (readonly [ReplayStep, string, number])[] =
+  [
+    ["off", "Off", 0],
+    ["light", "Light", 0.2],
+    ["balanced", "Balanced", 0.4],
+    ["strong", "Strong", REPLAY_WEIGHT_MAX],
+  ];
+
+/** The step that shows the saved settings (a weight between steps shows the nearest). */
+export function replayStep(settings: AppSettings): ReplayStep {
+  if (!settings.mostReplayed) return "off";
+  const away = (step: (typeof REPLAY_STEPS)[number]) =>
+    Math.abs(step[2] - settings.replayWeight);
+  return REPLAY_STEPS.slice(1).reduce((best, step) =>
+    away(step) < away(best) ? step : best,
+  )[0];
+}
+
+/** What choosing `step` saves. Off leaves the weight as it is. */
+export function replayChange(step: ReplayStep): Partial<AppSettings> {
+  const weight = REPLAY_STEPS.find(([key]) => key === step)?.[2] ?? 0;
+  return step === "off"
+    ? { mostReplayed: false }
+    : { mostReplayed: true, replayWeight: weight };
+}
+
 /** Keeps known keys with valid values; anything else falls back to `base`. */
 export function sanitizeSettings(
   raw: unknown,

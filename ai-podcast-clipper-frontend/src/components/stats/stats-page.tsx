@@ -132,8 +132,25 @@ export function StatsPage({ initialStats }: { initialStats: Stats }) {
           {stats.clipSources && <ClipSourcesCard stats={stats} />}
         </>
       )}
+      {stats.currency === "inr" && (
+        <p className="text-muted-foreground px-0.5 text-xs leading-relaxed">
+          {rateLine(stats.rate)}
+        </p>
+      )}
     </div>
   );
+}
+
+/** Where the rupee figures come from (Settings > Currency). */
+function rateLine(rate: Stats["rate"]) {
+  if (!rate)
+    return "The exchange rate could not be read right now; costs show in dollars until it can.";
+  const today = `$1 = ₹${rate.rate.toFixed(2)}${rate.stale ? ` (saved on ${rate.date ?? "an earlier day"})` : " today"}`;
+  const source =
+    rate.source === "exchangerate-api"
+      ? "ExchangeRate-API (exchangerate-api.com)"
+      : "Frankfurter (frankfurter.dev)";
+  return `Rupee costs use the dollar rate on the day each run finished; ${today}. Rates by ${source}.`;
 }
 
 function sample(runs: number) {
