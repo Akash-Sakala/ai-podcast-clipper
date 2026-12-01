@@ -117,7 +117,7 @@ By hand: `cd ai-podcast-clipper-frontend; npm run build; npm run start` (or `npm
 - **Re-rank** asks Gemini again (no new transcription or download) and lets you keep the best of the old and new clips, clip by clip. **Try again** restarts a failed video; **Render again** re-renders the same moments when every clip failed.
 - **Delete** (bin icon) removes a video's clips, transcript and kept video; its stats stay.
 - **Stats** (chart icon): cost and time per run and per stage, and Modal's bill for the month.
-- **Settings** (gear icon): currency, done notifications (on Windows they come from Windows, so they reach you with the app minimised or over a full-screen video), clips per video, Most replayed, audience weight, SponsorBlock, the end credit card, kept videos and the yt-dlp version.
+- **Settings** (gear icon), in three groups: **Clips** (clips per video; Viewer replays: Off, Light, Balanced or Strong; skip sponsor reads; the credit card at the end), **App** (currency; a notification when a video is done, with a Test button: on Windows it comes from Windows, so it reaches you with the app minimised or over a full-screen video) and **Storage** (kept videos).
 
 Stopping the app does not stop a running video; the app catches up when you start it again. Settings, command line and troubleshooting: [docs/advanced.md](docs/advanced.md).
 
