@@ -27,6 +27,7 @@ import base64
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -96,12 +97,26 @@ def rerank_outcome(data: dict) -> str | None:
     return last.get("status") if last.get("status") in ("no-clips", "failed") else None
 
 
+def edit_outcome(data: dict) -> tuple[int, bool] | None:
+    """The light editor's last run (editor.py), when it was the last run: (clip number, whether
+    the new clip is in place). None for any other run."""
+    edit = data.get("clipEdit")
+    if data.get("mode") != "edit" or not isinstance(edit, dict):
+        return None
+    match = re.fullmatch(r"clip_(\d+)\.mp4", str(edit.get("clip") or ""))
+    return (int(match.group(1)) + 1 if match else 0), edit.get("status") == "done"
+
+
 def finished_heading(data: dict) -> str | None:
     """The same words as the app's toasts and browser notification; None when there is
     nothing to say (still running, or cancelled by the owner)."""
     status = data.get("status")
     if data.get("cancelledAt") or status not in ("done", "failed"):
         return None
+    edit = edit_outcome(data)
+    if edit is not None:
+        number, ok = edit
+        return f"Clip {number} is ready again" if ok else f"Couldn't render clip {number} again"
     outcome = rerank_outcome(data)
     if outcome == "failed" or (status == "failed" and data.get("mode") == "rerank"):
         return "A re-rank failed"
@@ -157,6 +172,9 @@ def finished_body(data: dict) -> str:
     """The video's title, then what happened: how long it took, where it stopped, or that
     the previous clips are kept."""
     title = display_title(data)
+    edit = edit_outcome(data)
+    if edit is not None and not edit[1]:
+        return f"{title}. The clip is unchanged."
     outcome = rerank_outcome(data)
     if data.get("status") == "failed" or outcome == "failed":
         text = f"{title}. {failure_text(data)}"

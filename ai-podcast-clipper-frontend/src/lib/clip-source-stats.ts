@@ -3,9 +3,12 @@ import { madeClips, mean, sum } from "./stats-math";
 import type { ClipSourceStats } from "./stats-types";
 
 export function clipSourceStats(runs: LedgerRun[]): ClipSourceStats | null {
-  // The latest run that made clips stands for each video.
+  // The latest run that picked clips stands for each video (an edit of one clip, or new
+  // post text, picks nothing).
   const latest = new Map<string, LedgerRun>();
-  for (const run of runs) if (madeClips(run)) latest.set(run.jobId, run);
+  for (const run of runs)
+    if (madeClips(run) && run.mode !== "edit" && run.mode !== "post")
+      latest.set(run.jobId, run);
   const youtube = [...latest.values()].filter((r) => r.source === "youtube");
   const withSources = youtube.filter((r) => r.clipSources);
   if (!withSources.length) return null;

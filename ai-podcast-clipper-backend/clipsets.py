@@ -15,6 +15,7 @@ CLIP_NAME = re.compile(r"clip_(\d+)\.mp4")
 NEW_DIR = "clips_new"
 FINAL_DIR = "clips_final"
 BACKUP_DIR = "clips_previous"
+EDIT_DIR = "clips_edit"          # the light editor's new clip while it downloads (editor.py)
 NEW_MOMENTS = "moments.json.new"
 SETS = ("new", "previous")
 

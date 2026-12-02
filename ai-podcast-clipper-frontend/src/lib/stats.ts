@@ -248,12 +248,7 @@ export function computeStats(
         title: job?.title ?? run.title ?? "Deleted video",
         deleted: !job,
         startedAt: run.startedAt,
-        mode:
-          run.mode === "rerank"
-            ? "rerank"
-            : run.mode === "render"
-              ? "render"
-              : "new",
+        mode: run.mode === "full" ? "new" : run.mode,
         videoSeconds: num(run.videoSeconds),
         status: run.status,
         failedStage: run.failedStage ?? null,

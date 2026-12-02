@@ -73,12 +73,26 @@ export async function detectStaleJob(job: Job): Promise<Job> {
     return fresh; // it moved on meanwhile; a later poll judges it again
   }
 
-  const failed: Job = {
-    ...fresh,
-    status: "failed",
-    message: "Failed",
-    error: "The runner stopped unexpectedly - see runner.log in the job folder",
-  };
+  const stoppedMessage =
+    "The runner stopped unexpectedly - see runner.log in the job folder";
+  // The light editor's run: the clips are as they were, so the video stays done.
+  const failed: Job =
+    fresh.mode === "edit" && fresh.clips.length
+      ? {
+          ...fresh,
+          status: "done",
+          message: "Couldn't render the clip again; the clip is unchanged",
+          progress: null,
+          clipEdit: fresh.clipEdit
+            ? { ...fresh.clipEdit, status: "failed", error: stoppedMessage }
+            : null,
+        }
+      : {
+          ...fresh,
+          status: "failed",
+          message: "Failed",
+          error: stoppedMessage,
+        };
   await writeJob(failed);
   // The runner that would have said so is gone: tell the owner from here.
   notifyRunEnded(failed.id);

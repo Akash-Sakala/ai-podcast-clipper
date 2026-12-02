@@ -35,6 +35,7 @@ Forked from [Andreaswt/ai-podcast-clipper-saas](https://github.com/Andreaswt/ai-
 - Home: paste a link (checked as you type or paste) or drop an MP4 (up to 4 GB) with upload progress; a video list with running videos first, best scores, and where and why a run failed.
 - While a video runs: a step rail, a titled place per clip that turns into the clip when it is saved, a "clips ready" line, the step in the tab title, and a done notification (from Windows on Windows, so it reaches you minimised or over a full-screen video).
 - Clips: a full-screen viewer (keyboard, swipe, linkable), muted hover previews, post text with copy and "posted" marks, a ZIP of all clips.
+- A light editor in the viewer: move a clip's start and end by whole sentences, preview the range from the local video, re-render only that clip (`editor.py`, `runner.py --edit-clip`), undo, and have Gemini rewrite its post text (`write_post` on Modal).
 - Re-rank (reuses the transcript and the kept video, then lets you keep the best of both sets, clip by clip), Try again (resumes downloads, reuses the transcript, fetches clips kept on Modal), Render again, Cancel and Delete.
 - Stats: Modal's monthly bill, cost and time per run and per stage, Gemini spend, from a run ledger (`data/stats/runs.jsonl`) that survives deleting a video; costs in dollars or rupees.
 - Settings in three groups (Clips, App, Storage) with one Viewer replays control and per-control "Saved" feedback; light and dark themes; motion tokens, tooltips and 44 px touch targets; one live copy of the jobs shared by every page and tab.
@@ -80,3 +81,4 @@ Forked from [Andreaswt/ai-podcast-clipper-saas](https://github.com/Andreaswt/ai-
 - 2026-11-29 `chore/code-health`: developer tools moved to `tools/`, ranking split into stages, broad error handling narrowed or explained, runner start-up code shared
 - 2026-11-29 `chore/upgrade-next16`: Next 16, ESLint 10, lucide-react 1, TypeScript 6 and the rest of the frontend at their latest versions; code fixed for React's stricter hook rules and a hydration mismatch
 - 2026-12-01 `feat/settings-declutter`: Settings in three groups; Most replayed and audience weight merged into Viewer replays (Off, Light, Balanced, Strong); the notification test inside its row; the YouTube downloader row only when it needs attention; the rupee rate moved to the Stats page
+- 2026-12-01 `feat/light-editor`: edit a clip by whole sentences, preview it from the local video, re-render only that clip, undo, and rewrite its post text with Gemini

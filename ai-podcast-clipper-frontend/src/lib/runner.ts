@@ -117,6 +117,17 @@ export function cancelRunner(id: string): Promise<boolean> {
 }
 
 /**
+ * Runs `runner.py --job-dir <job dir> <args>` and resolves when it exits: true when it
+ * exited with code 0, false when it failed or the backend Python is missing. For short
+ * tasks the app waits for (the light editor's Rewrite).
+ */
+export function runForJob(id: string, args: string[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!spawnForJob(id, args, (ok) => resolve(ok))) resolve(false);
+  });
+}
+
+/**
  * "Video done" notifications come from Windows (runner.py, notify.py) when this server
  * runs on Windows with the backend environment in place; elsewhere the app's pages show
  * browser notifications instead.

@@ -18,7 +18,7 @@ from collections.abc import Callable
 
 import transfer
 from clipper_names import JOBS_VOLUME
-from clipsets import NEW_DIR
+from clipsets import EDIT_DIR, NEW_DIR
 from jobstore import Job, log, now_iso, pid_alive
 from media import no_window
 from transfer import cleanup_remote, discard_extras, leftover_call_ids
@@ -174,12 +174,16 @@ def cancel_job(job_dir: pathlib.Path, open_volume: Callable = _open_volume,
     discard_extras(job)
     if job.data.get("mode") == "rerank":
         shutil.rmtree(job.dir / NEW_DIR, ignore_errors=True)
+    editing = job.data.get("mode") == "edit"
+    if editing:                           # the light editor: the old clip stays as it was
+        shutil.rmtree(job.dir / EDIT_DIR, ignore_errors=True)
     _remove_temp_files(job)
     keep_clips = bool(job.data.get("clips"))
     job.update(status="done" if keep_clips else "failed",
                message="Cancelled - previous clips kept" if keep_clips else "Cancelled",
                error=None if keep_clips else "Cancelled", cancelledAt=now_iso(), failedStage=stage,
                progress=None, pid=None, liveClips=None, liveClipsSet=None, plannedClips=None,
+               **({"clipEdit": None} if editing else {}),
                **({} if keep_ids else {"modalCallId": None, "modalChildCallIds": None}))
     log("Cancelled" + (" - previous clips kept" if keep_clips else ""))
     return 0

@@ -110,7 +110,8 @@ export type ClipSources = {
 
 /** One run of a job (first run, re-rank or failed attempt), kept for the stats page. */
 export type RunRecord = {
-  mode: "full" | "rerank" | "render";
+  /** "edit": the light editor rendered one clip again; "post": its Rewrite (ledger only). */
+  mode: "full" | "rerank" | "render" | "edit" | "post";
   status: "done" | "no-clips" | "failed";
   startedAt: string;
   finishedAt: string;
@@ -184,6 +185,26 @@ export type ClipDetail = {
   from?: ClipSet;
   /** Text to post the clip with: written by Gemini after ranking, edited on the clips page. */
   post?: ClipPost | null;
+  /** Set once the light editor moved the clip: the range the run picked (Undo goes back to it). */
+  original?: ClipRange | null;
+};
+
+export type ClipRange = { start: number; end: number };
+
+/**
+ * The light editor's last edit of a clip (backend editor.py): queued by the app, running,
+ * then done (the new clip is in place) or failed (the old clip stays).
+ */
+export type ClipEdit = {
+  clip: string;
+  undo?: boolean;
+  start?: number;
+  end?: number;
+  status: "queued" | "running" | "done" | "failed";
+  /** Where a failed edit stopped (a progress stage). */
+  stage?: string;
+  error?: string;
+  at?: string;
 };
 
 /** Where a clip can be marked as posted. */
@@ -315,10 +336,20 @@ export type Job = {
   ranking?: JobRanking;
   reranks?: number;
   /**
-   * What the current or last run did: a full run, a re-rank of the saved transcript, or
-   * Render again (the last run's moments rendered once more, no Gemini).
+   * What the current or last run did: a full run, a re-rank of the saved transcript,
+   * Render again (the last run's moments rendered once more, no Gemini), or an edit of
+   * one clip (the light editor).
    */
-  mode?: "full" | "rerank" | "render";
+  mode?: "full" | "rerank" | "render" | "edit";
+  /** The light editor's last edit (see ClipEdit); null once cancelled. */
+  clipEdit?: ClipEdit | null;
+  /** How the last Rewrite of a clip's post text went (backend editor.py). */
+  postRewrite?: {
+    clip: string;
+    status: "done" | "failed";
+    error?: string;
+    at?: string;
+  } | null;
   /** When the current or last run was started (createdAt for the first run). */
   queuedAt?: string;
   rerankedAt?: string;
@@ -404,6 +435,8 @@ export type JobSummary = StageJob & {
   /** Score of the best clip (0-100), and whether Gemini scored it (not a fallback pick). */
   bestScore?: number | null;
   bestFromGemini?: boolean;
+  /** The last run was the light editor's: the clip (1 = first) and whether it rendered. */
+  edit?: EditOutcome | null;
   /** Where a failed run stopped, and why, in words (failureSentence). */
   failedStage?: string | null;
   failure?: string | null;
@@ -412,6 +445,30 @@ export type JobSummary = StageJob & {
 };
 
 export type RerankOutcome = "no-clips" | "failed" | null;
+
+export type EditOutcome = { clip: number; ok: boolean; undo: boolean };
+
+/** The clip's place on the page: clip_2.mp4 is clip 3. */
+export function clipNumber(name: string) {
+  const match = /^clip_(\d+)\.mp4$/.exec(name);
+  return match ? Number(match[1]) + 1 : 0;
+}
+
+/**
+ * The light editor's edit, when it was the last run (finished or not): which clip and
+ * whether the new clip is in place. Null for any other run.
+ */
+export function editOutcome(
+  job: Pick<Job, "mode" | "clipEdit">,
+): EditOutcome | null {
+  const edit = job.clipEdit;
+  if (job.mode !== "edit" || !edit) return null;
+  return {
+    clip: clipNumber(edit.clip),
+    ok: edit.status === "done",
+    undo: !!edit.undo,
+  };
+}
 
 /**
  * A re-rank that made no new set: it found nothing ("no-clips") or "failed". The job keeps
@@ -444,6 +501,7 @@ export function toJobSummary(job: Job, hasThumbnail: boolean): JobSummary {
     choosing: !!job.comparison,
     newClipCount: job.comparison?.new.clips.length ?? 0,
     rerankOutcome: rerankOutcome(job),
+    edit: editOutcome(job),
     ...bestClip(job),
     failedStage: job.status === "failed" ? (job.failedStage ?? null) : null,
     // A cancelled run needs no reason under "Cancelled at <step>".

@@ -1,4 +1,4 @@
-import { CheckCheck, Repeat } from "lucide-react";
+import { CheckCheck, Repeat, Scissors } from "lucide-react";
 import { timecode } from "~/lib/format";
 import type { ClipDetail } from "~/lib/job-types";
 import { PLATFORMS, postedOn } from "~/lib/post-text";
@@ -138,6 +138,17 @@ export function FallbackTag({ detail }: { detail?: ClipDetail }) {
   return (
     <span className="bg-muted text-muted-foreground mt-1.5 mr-1.5 inline-flex h-5 items-center rounded-md px-1.5 text-xs font-medium">
       Picked without Gemini
+    </span>
+  );
+}
+
+/** The clip's start or end was moved in the light editor (it keeps the range it came with). */
+export function EditedTag({ detail }: { detail?: ClipDetail }) {
+  if (!detail?.original) return null;
+  return (
+    <span className="text-muted-foreground mt-1.5 mr-1.5 inline-flex h-5 items-center gap-1 text-xs font-medium">
+      <Scissors className="text-foreground size-3.5" aria-hidden />
+      Edited
     </span>
   );
 }

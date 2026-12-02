@@ -59,6 +59,7 @@ flowchart LR
 - **Parallel GPU containers:** one A10 per clip, each clip encoded once on NVENC; every video shows its time and estimated cost (Modal plus the Gemini tokens it used).
 - **Audio first, then only the footage you need:** the video is never uploaded whole unless it has to be (see [advanced.md](docs/advanced.md#fallbacks-to-the-whole-video)).
 - **Parakeet TDT 0.6B v2:** about 111x real time on an A10, English only; chosen over Whisper-family and Parakeet v3 on this project's own podcasts.
+- **Light editor:** move a clip's start and end by whole sentences and re-render just that clip; the sentence list mirrors the ranking's own line rules, so edits land on the same cut points.
 - **Complete clips, ranked by value:** Gemini proposes moments and quotes the line where each one pays off; code checks the payoff is inside the cut, and one judge call re-reads every final clip, fixes boundaries and marks incomplete ones, which never outrank complete ones. For YouTube videos the score blends 60% Gemini with 40% how often viewers replay that part. One more call writes each chosen clip's title, caption and hashtags.
 - **Nothing kept on Modal:** the video stays on your machine for 7 days after its last use (10 GB cap), so Re-rank reuses it and the saved transcript.
 - **Run ledger:** every run is appended to `data/stats/runs.jsonl`, so the stats page keeps its numbers when you delete a video.
@@ -114,6 +115,7 @@ By hand: `cd ai-podcast-clipper-frontend; npm run build; npm run start` (or `npm
 - **Running video:** **Cancel** stops it (the run on Modal too); **Try again** later picks up where it stopped.
 - **Clips page:** clips best first, a full-screen viewer (arrow keys or swipe), score breakdowns, the Most replayed graph, download one or all as a ZIP.
 - **Post text:** a Shorts title, caption and hashtags per clip, written by Gemini; edit, copy and mark where you posted it.
+- **Edit a clip:** in the viewer's **Edit** tab, click a sentence to start or end the clip there, **Preview** the new range from the video on your machine, then **Render this clip** (only that clip renders again, about 2 minutes; the old one stays until the new one is ready). **Undo edit** goes back to the range Gemini picked; **Rewrite with Gemini** writes its post text again. See [advanced.md](docs/advanced.md#light-editor).
 - **Re-rank** asks Gemini again (no new transcription or download) and lets you keep the best of the old and new clips, clip by clip. **Try again** restarts a failed video; **Render again** re-renders the same moments when every clip failed.
 - **Delete** (bin icon) removes a video's clips, transcript and kept video; its stats stay.
 - **Stats** (chart icon): cost and time per run and per stage, and Modal's bill for the month.
