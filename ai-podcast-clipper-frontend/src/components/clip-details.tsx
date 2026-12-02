@@ -153,6 +153,16 @@ export function EditedTag({ detail }: { detail?: ClipDetail }) {
   );
 }
 
+/** The clip has light-editor changes not rendered yet (job.json clipDrafts). */
+export function DraftTag() {
+  return (
+    <span className="text-muted-foreground mt-1.5 mr-1.5 inline-flex h-5 items-center gap-1 text-xs font-medium">
+      <Scissors className="size-3.5" aria-hidden />
+      Edited · not rendered
+    </span>
+  );
+}
+
 /** Where a clip has been marked as posted (the clips page's Post panel). */
 export function PostedTag({ detail }: { detail?: ClipDetail }) {
   const on = postedOn(detail?.post);

@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Download,
   Info,
+  Loader2,
   Pause,
   Play,
   Volume2,
@@ -23,7 +24,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { clipLength, timecode } from "~/lib/format";
-import type { ClipDetail, ClipRange } from "~/lib/job-types";
+import type { ClipDetail } from "~/lib/job-types";
 import { duration, ease } from "~/lib/motion";
 import { cn } from "~/lib/utils";
 import {
@@ -35,7 +36,9 @@ import {
   ScoreDetails,
 } from "../clip-details";
 import { Segmented } from "../ui/segmented";
-import { EditPanel, SourcePreview, type ViewerEdit } from "./edit-panel";
+import { EditPanel, type ViewerEdit } from "./edit-panel";
+import { EditPlayer } from "./edit-player";
+import { useEditSession } from "./use-edit-session";
 import { PostPanel, usePostDraft } from "./post-panel";
 import { useLatest } from "~/lib/use-latest";
 import { useMounted } from "~/lib/use-mounted";
@@ -304,18 +307,17 @@ function ClipViewer({
   const [total, setTotal] = useState(0);
   const [sheet, setSheet] = useState(false);
   const tab = edit ? chosenTab : "details";
-  // The light editor's preview of a new range plays on the stage instead of the clip;
-  // another clip ends it (React's way to reset state from a prop).
-  const [preview, setPreview] = useState<ClipRange | null>(null);
-  const [previewFor, setPreviewFor] = useState(clip.name);
-  if (previewFor !== clip.name) {
-    setPreviewFor(clip.name);
-    setPreview(null);
-  }
-  const showPreview = (range: ClipRange | null) => {
-    setPreview(range);
-    if (range) setSheet(false);
-  };
+  // The light editor (Edit tab): its session is shared by the stage, where the video the
+  // clip was cut from plays with a timeline, and the side panel.
+  const session = useEditSession({
+    jobId,
+    clip: clip.name,
+    detail,
+    edit,
+    on: tab === "edit" && !!edit,
+  });
+  const editing = tab === "edit" && !!edit;
+  const player = editing && !!session.data?.preview;
   const post = usePostDraft({
     jobId,
     clip: clip.name,
@@ -378,14 +380,17 @@ function ClipViewer({
     if (v.paused) void v.play();
     else v.pause();
   }, []);
+  // One mute for the clip and the editor's player.
   const toggleMute = useCallback(() => {
-    const v = video.current;
-    if (!v) return;
-    v.muted = !v.muted;
-    setMuted(v.muted);
+    setMuted((was) => {
+      if (video.current) video.current.muted = !was;
+      return !was;
+    });
   }, []);
 
   // Keyboard: move, play, mute, close; Tab stays inside the viewer.
+  // In the Edit tab with the player: Space plays it, the arrows seek (Shift: 1 s), I and O
+  // set the start and end at the playhead, S and E play across the start and end.
   const latest = useLatest({
     onGo,
     onClose,
@@ -394,14 +399,37 @@ function ClipViewer({
     index,
     hasNext,
     hasPrevious,
+    session: player ? session : null,
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const k = latest.current;
       const target = event.target as HTMLElement;
       const inRange = target instanceof HTMLInputElement;
+      if (event.defaultPrevented) return; // a control used the key (a handle, a tab)
       if (event.key !== "Escape" && event.key !== "Tab" && isTyping(target))
         return;
+      const s = k.session;
+      if (s && !event.ctrlKey && !event.metaKey) {
+        const key = event.key.toLowerCase();
+        let used = true;
+        if (event.key === " " && !(target instanceof HTMLButtonElement))
+          s.toggle();
+        else if (event.key === "ArrowLeft" || event.key === "ArrowRight")
+          s.seek(
+            s.clock.now() +
+              (event.key === "ArrowLeft" ? -1 : 1) * (event.shiftKey ? 1 : 5),
+          );
+        else if (key === "i") s.setAtPlayhead("start");
+        else if (key === "o") s.setAtPlayhead("end");
+        else if (key === "s") s.hearStart();
+        else if (key === "e") s.hearEnd();
+        else used = false;
+        if (used) {
+          event.preventDefault();
+          return;
+        }
+      }
       if (event.key === "Escape") {
         event.preventDefault();
         k.onClose();
@@ -492,21 +520,11 @@ function ClipViewer({
             ["details", "Details"],
             ["edit", "Edit"],
           ]}
-          onChange={(next) => {
-            onTab(next);
-            if (next === "details") setPreview(null);
-          }}
+          onChange={onTab}
         />
       )}
       {tab === "edit" && edit ? (
-        <EditPanel
-          jobId={jobId}
-          clip={clip.name}
-          detail={detail}
-          edit={edit}
-          previewing={preview}
-          onPreview={showPreview}
-        />
+        <EditPanel session={session} />
       ) : (
         <>
           <div className="flex gap-2">
@@ -529,7 +547,7 @@ function ClipViewer({
                 editable &&
                 detail?.original &&
                 !edit.blocked &&
-                !edit.rendering
+                !edit.rendering.length
                   ? {
                       jobId,
                       clip: clip.name,
@@ -609,15 +627,21 @@ function ClipViewer({
       </div>
 
       <div className="flex h-full w-full items-center justify-center sm:gap-8 sm:px-6 sm:py-20">
-        {preview ? (
-          <div className="flex h-full max-w-4xl min-w-0 flex-1 items-center px-3 pt-16 pb-24 sm:p-0">
-            <SourcePreview
-              jobId={jobId}
-              range={preview}
-              videoRef={video}
+        {player ? (
+          <div className="flex h-full max-w-4xl min-w-0 flex-1 flex-col justify-start overflow-y-auto pt-16 pb-24 sm:justify-center sm:overflow-visible sm:p-0">
+            <EditPlayer
+              key={clip.name}
+              session={session}
               muted={muted}
-              onClose={() => setPreview(null)}
+              onMute={toggleMute}
             />
+          </div>
+        ) : editing && !session.data && !session.error ? (
+          <div className="flex h-full max-w-4xl min-w-0 flex-1 items-center px-3 pt-16 pb-24 sm:p-0">
+            <p className="flex aspect-video w-full items-center justify-center gap-2 rounded-xl bg-white/5 text-sm text-white/60">
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+              Loading the video
+            </p>
           </div>
         ) : (
           /* The clip, as tall as the screen allows. */
@@ -656,6 +680,13 @@ function ClipViewer({
               }}
               className="size-full touch-none object-contain"
             />
+            {editing && session.data && session.data.downloads && (
+              <p className="absolute inset-x-3 top-16 z-10 rounded-lg bg-black/75 px-3 py-2 text-sm leading-snug text-white sm:top-3">
+                The original video is no longer on this laptop: the player needs
+                it. You can still edit by sentence; rendering downloads it
+                again.
+              </p>
+            )}
             {!playing && (
               <button
                 type="button"

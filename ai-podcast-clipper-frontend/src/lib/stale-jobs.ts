@@ -1,4 +1,4 @@
-import { isActive, type Job } from "./job-types";
+import { editClips, isActive, type Job } from "./job-types";
 import { readJob, writeJob } from "./job-store";
 import { notifyRunEnded } from "./runner";
 
@@ -53,6 +53,39 @@ function runnerGone(job: Job) {
   return ageMs > 2 * 60_000;
 }
 
+/** The fields of a light-editor run whose runner died: each clip still running failed. */
+function deadEditRun(job: Job, reason: string): Partial<Job> {
+  const edit = job.clipEdit;
+  const clips = editClips(edit);
+  const results = { ...(edit?.results ?? {}) };
+  const errors = { ...(edit?.errors ?? {}) };
+  for (const clip of clips) {
+    if (results[clip] === "done") continue;
+    results[clip] = "failed";
+    errors[clip] ??= reason;
+  }
+  const done = clips.filter((clip) => results[clip] === "done").length;
+  return {
+    status: "done",
+    progress: null,
+    message:
+      done > 0
+        ? `${done} of ${clips.length} clips rendered again`
+        : clips.length === 1
+          ? "Couldn't render the clip again; the clip is unchanged"
+          : "Couldn't render the edited clips; they are unchanged",
+    clipEdit: edit
+      ? {
+          ...edit,
+          clips,
+          results,
+          errors,
+          status: done > 0 ? "partial" : "failed",
+        }
+      : null,
+  };
+}
+
 /**
  * Marks jobs whose runner process died without finishing as failed. The job is read
  * again right before writing: it is only failed if it is still in the same active
@@ -75,18 +108,11 @@ export async function detectStaleJob(job: Job): Promise<Job> {
 
   const stoppedMessage =
     "The runner stopped unexpectedly - see runner.log in the job folder";
-  // The light editor's run: the clips are as they were, so the video stays done.
+  // The light editor's run: the clips are as they were (or as far as it got), so the video
+  // stays done; every clip still rendering failed.
   const failed: Job =
     fresh.mode === "edit" && fresh.clips.length
-      ? {
-          ...fresh,
-          status: "done",
-          message: "Couldn't render the clip again; the clip is unchanged",
-          progress: null,
-          clipEdit: fresh.clipEdit
-            ? { ...fresh.clipEdit, status: "failed", error: stoppedMessage }
-            : null,
-        }
+      ? { ...fresh, ...deadEditRun(fresh, stoppedMessage) }
       : {
           ...fresh,
           status: "failed",

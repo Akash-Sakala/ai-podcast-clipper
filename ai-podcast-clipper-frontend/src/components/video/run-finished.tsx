@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { m } from "motion/react";
 import { stepTime } from "~/lib/format";
-import { rerankOutcome, type EditOutcome, type Job } from "~/lib/job-types";
+import { rerankOutcome, type Job } from "~/lib/job-types";
 import { popIn } from "~/lib/motion";
 
 /**
@@ -18,7 +18,7 @@ export function RunFinished({
   seconds: number | null;
   /** The clips are a re-rank's new set, waiting next to the earlier ones. */
   fresh?: boolean;
-  /** Words in place of "5 clips ready" (the light editor: "Clip 3 rendered again"). */
+  /** Words in place of "5 clips ready" (the light editor: "Clip 3 rendered again", editedText). */
   text?: string;
 }) {
   return (
@@ -41,13 +41,6 @@ export function RunFinished({
       </p>
     </m.div>
   );
-}
-
-/** What the light editor's run made, in the banner's and toast's words. */
-export function editedText(edit: EditOutcome) {
-  return edit.undo
-    ? `Clip ${edit.clip} is back to its original range`
-    : `Clip ${edit.clip} rendered again`;
 }
 
 export function readyText(clips: number, fresh = false) {

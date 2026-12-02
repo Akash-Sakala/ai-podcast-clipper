@@ -110,7 +110,7 @@ export type ClipSources = {
 
 /** One run of a job (first run, re-rank or failed attempt), kept for the stats page. */
 export type RunRecord = {
-  /** "edit": the light editor rendered one clip again; "post": its Rewrite (ledger only). */
+  /** "edit": the light editor rendered edited clips again; "post": its Rewrite (ledger only). */
   mode: "full" | "rerank" | "render" | "edit" | "post";
   status: "done" | "no-clips" | "failed";
   startedAt: string;
@@ -191,18 +191,48 @@ export type ClipDetail = {
 
 export type ClipRange = { start: number; end: number };
 
+/** How a draft's ends were chosen: on sentence boundaries, or on single words. */
+export type SnapMode = "sentence" | "word";
+
 /**
- * The light editor's last edit of a clip (backend editor.py): queued by the app, running,
- * then done (the new clip is in place) or failed (the old clip stays).
+ * A light-editor change saved but not rendered yet (job.json clipDrafts[clip]): a new range
+ * (unpadded: where the first chosen sentence or word starts and the last one ends), and/or
+ * `captions` (a caption word in the clip was fixed since it rendered).
  */
-export type ClipEdit = {
-  clip: string;
-  undo?: boolean;
+export type ClipDraft = {
   start?: number;
   end?: number;
-  status: "queued" | "running" | "done" | "failed";
-  /** Where a failed edit stopped (a progress stage). */
+  snap?: SnapMode;
+  captions?: boolean;
+  at?: string;
+};
+
+/** A caption word fixed in transcript.json (newest last); `restore` marks a fix undone. */
+export type TranscriptEdit = {
+  index: number;
+  from: string;
+  to: string;
+  restore?: boolean;
+  at: string;
+};
+
+/**
+ * The light editor's last render run (backend editor.py): queued by the app, running, then
+ * done (every clip is in place), partial (some are) or failed (none; the old clips stay).
+ * `clips`: the clips it renders (a refused one is only in `errors`). v1 runs wrote one
+ * `clip` and `error` instead.
+ */
+export type ClipEdit = {
+  clips?: string[];
+  /** v1: the one clip of the edit. */
+  clip?: string;
+  undo?: boolean;
+  status: "queued" | "running" | "done" | "partial" | "failed";
+  results?: Record<string, "running" | "done" | "failed">;
+  errors?: Record<string, string>;
+  /** Where a failed run stopped (a progress stage). */
   stage?: string;
+  /** v1: why it failed. */
   error?: string;
   at?: string;
 };
@@ -337,12 +367,16 @@ export type Job = {
   reranks?: number;
   /**
    * What the current or last run did: a full run, a re-rank of the saved transcript,
-   * Render again (the last run's moments rendered once more, no Gemini), or an edit of
-   * one clip (the light editor).
+   * Render again (the last run's moments rendered once more, no Gemini), or the light
+   * editor rendering edited clips again.
    */
   mode?: "full" | "rerank" | "render" | "edit";
-  /** The light editor's last edit (see ClipEdit); null once cancelled. */
+  /** The light editor's last render run (see ClipEdit); null once cancelled. */
   clipEdit?: ClipEdit | null;
+  /** Light-editor changes not rendered yet, per clip name; absent or null when none. */
+  clipDrafts?: Record<string, ClipDraft> | null;
+  /** Caption words fixed in transcript.json, newest last. */
+  transcriptEdits?: TranscriptEdit[];
   /** How the last Rewrite of a clip's post text went (backend editor.py). */
   postRewrite?: {
     clip: string;
@@ -412,7 +446,9 @@ export const isActive = (job: { status: JobStatus }) =>
 export type StageJob = Pick<
   Job,
   "status" | "progress" | "videoTransfer" | "source" | "mode"
->;
+> &
+  /** A Job's light-editor run (how many clips it renders); a JobSummary has none. */
+  Partial<Pick<Job, "clipEdit">>;
 
 /**
  * What the video list reads of a job: much smaller than a Job (no clip details, runs,
@@ -435,7 +471,7 @@ export type JobSummary = StageJob & {
   /** Score of the best clip (0-100), and whether Gemini scored it (not a fallback pick). */
   bestScore?: number | null;
   bestFromGemini?: boolean;
-  /** The last run was the light editor's: the clip (1 = first) and whether it rendered. */
+  /** The last run was the light editor's: which clips it rendered and how many made it. */
   edit?: EditOutcome | null;
   /** Where a failed run stopped, and why, in words (failureSentence). */
   failedStage?: string | null;
@@ -446,7 +482,18 @@ export type JobSummary = StageJob & {
 
 export type RerankOutcome = "no-clips" | "failed" | null;
 
-export type EditOutcome = { clip: number; ok: boolean; undo: boolean };
+/**
+ * The light editor's run: the numbers of the clips it renders (1 = first), how many are in
+ * place and how many failed, every clip it was asked for that is unchanged (failed or
+ * refused), and whether it was an Undo.
+ */
+export type EditOutcome = {
+  clips: number[];
+  ok: number;
+  failed: number;
+  unchanged: number[];
+  undo: boolean;
+};
 
 /** The clip's place on the page: clip_2.mp4 is clip 3. */
 export function clipNumber(name: string) {
@@ -454,20 +501,85 @@ export function clipNumber(name: string) {
   return match ? Number(match[1]) + 1 : 0;
 }
 
+/** The clips a light-editor run renders (v1 runs named one `clip`). */
+export function editClips(edit: ClipEdit | null | undefined): string[] {
+  if (!edit) return [];
+  if (Array.isArray(edit.clips)) return edit.clips;
+  return edit.clip ? [edit.clip] : [];
+}
+
 /**
- * The light editor's edit, when it was the last run (finished or not): which clip and
- * whether the new clip is in place. Null for any other run.
+ * The light editor's run, when it was the last run (finished or not): which clips and how
+ * they came out (backend notify.edit_outcome reads it the same way). Null for any other run.
  */
 export function editOutcome(
   job: Pick<Job, "mode" | "clipEdit">,
 ): EditOutcome | null {
   const edit = job.clipEdit;
   if (job.mode !== "edit" || !edit) return null;
+  const names = editClips(edit);
+  const result = (name: string) =>
+    edit.results?.[name] ??
+    (edit.status === "done"
+      ? "done"
+      : edit.status === "failed"
+        ? "failed"
+        : "running");
+  const ok = names.filter((name) => result(name) === "done");
+  const failed = names.filter((name) => result(name) === "failed");
+  const refused = Object.keys(edit.errors ?? {}).filter(
+    (name) => !names.includes(name),
+  );
   return {
-    clip: clipNumber(edit.clip),
-    ok: edit.status === "done",
+    clips: names.map(clipNumber),
+    ok: ok.length,
+    failed: failed.length,
+    unchanged: [...failed, ...refused].map(clipNumber).sort((a, b) => a - b),
     undo: !!edit.undo,
   };
+}
+
+/** A light-editor run's notification heading (backend notify.edit_heading says the same). */
+export function editHeading(edit: EditOutcome) {
+  const { clips, ok, unchanged } = edit;
+  if (ok > 0 && ok === clips.length)
+    return ok === 1
+      ? `Clip ${clips[0]} is ready again`
+      : `${ok} clips are ready again`;
+  if (ok > 0) return `${ok} of ${clips.length} clips are ready again`;
+  const asked = clips.length ? clips : unchanged;
+  return asked.length === 1
+    ? `Couldn't render clip ${asked[0]} again`
+    : "Couldn't render the edited clips";
+}
+
+/**
+ * What a finished light-editor run made, in the banner's and toast's words: "Clip 3
+ * rendered again", "3 clips rendered again", "2 of 3 clips rendered again; clip 4 is
+ * unchanged" (backend editor._finished_message says the same).
+ */
+export function editedText(edit: EditOutcome) {
+  const { clips, ok, unchanged, undo } = edit;
+  if (ok === clips.length) {
+    if (clips.length > 1) return `${ok} clips rendered again`;
+    return undo
+      ? `Clip ${clips[0]} is back to its original range`
+      : `Clip ${clips[0]} rendered again`;
+  }
+  const still = unchanged.filter((n) => clips.includes(n));
+  return `${ok} of ${clips.length} clips rendered again; ${clipList(still)} ${still.length === 1 ? "is" : "are"} unchanged`;
+}
+
+/** "clip 4", "clips 4 and 5", "clips 2, 4 and 5". */
+export function clipList(numbers: number[]) {
+  if (numbers.length === 1) return `clip ${numbers[0]}`;
+  return `clips ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
+}
+
+/** The clips with an unrendered light-editor change, in page order. */
+export function draftClips(job: Pick<Job, "clipDrafts" | "clips">): string[] {
+  const drafts = job.clipDrafts ?? {};
+  return job.clips.filter((clip) => drafts[clip]);
 }
 
 /**

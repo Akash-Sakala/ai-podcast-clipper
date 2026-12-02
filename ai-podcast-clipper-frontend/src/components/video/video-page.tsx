@@ -26,11 +26,14 @@ import {
 } from "~/lib/format";
 import { jobsChanged, useJob } from "~/lib/job-sync";
 import {
-  clipNumber,
+  clipList,
+  draftClips,
+  editClips,
+  editedText,
+  editHeading,
   editOutcome,
   isActive,
   rerankOutcome,
-  type ClipRange,
   type Job,
   type ProgressStage,
 } from "~/lib/job-types";
@@ -58,12 +61,8 @@ import { DetailsPanel } from "./details-panel";
 import { ClipPlaces, LiveClips } from "./live-clips";
 import { Notice } from "./notice";
 import { FailedRail, ProgressStrip } from "./progress-strip";
-import {
-  editedText,
-  finishedClips,
-  readyText,
-  RunFinished,
-} from "./run-finished";
+import { DraftsBar } from "./drafts-bar";
+import { finishedClips, readyText, RunFinished } from "./run-finished";
 import { useJobActions } from "./use-job-actions";
 import { YouTubeIcon } from "../youtube-icon";
 
@@ -78,12 +77,14 @@ type FinishedRun = {
 /** The banner for a run that just ended ("5 clips ready in 6 min 12 s"), or null (none). */
 function finishedRunOf(job: Job): FinishedRun | null {
   if (job.mode === "edit") {
-    // An edit that failed says so in a notice; a cancelled one says nothing.
+    // Only when every clip made it: a failure (or partial one) says so in a notice, a
+    // cancelled run says nothing.
     const edit = editOutcome(job);
-    if (!edit?.ok || job.status !== "done") return null;
+    if (!edit?.ok || edit.ok < edit.clips.length || job.status !== "done")
+      return null;
     const total = job.timings?.total;
     return {
-      clips: 1,
+      clips: edit.ok,
       fresh: false,
       seconds: typeof total === "number" ? total : null,
       text: editedText(edit),
@@ -102,12 +103,21 @@ function toastRunEnd(job: Job) {
   const id = `finished-${job.id}`;
   if (job.mode === "edit") {
     const edit = editOutcome(job);
-    if (!edit) return;
-    if (edit.ok) toast.success(editedText(edit), { id });
-    else
-      toast.error(`Couldn't render clip ${edit.clip} again`, {
+    if (!edit || job.cancelledAt) return;
+    if (edit.ok && edit.ok === edit.clips.length)
+      toast.success(editedText(edit), { id });
+    else if (edit.ok)
+      toast.error(editedText(edit), {
         id,
-        description: "The clip is unchanged.",
+        description: "Its changes are kept: render it again from its Edit tab.",
+      });
+    else
+      toast.error(editHeading(edit), {
+        id,
+        description:
+          edit.unchanged.length > 1
+            ? "The clips are unchanged; their changes are kept."
+            : "The clip is unchanged; its changes are kept.",
       });
     return;
   }
@@ -166,13 +176,18 @@ export function VideoPage({
 
   const { busy, rerank, retry, renderAgain, cancel, remove } = useJobActions();
   const isBusy = busy === job.id;
-  // The light editor renders one clip again: the page stays as it is, that card says so.
+  // The light editor renders edited clips again: the page stays as it is, their cards say so.
   const editing = active && job.mode === "edit";
-  const renderingClip = editing ? (job.clipEdit?.clip ?? null) : null;
-  const failedEdit =
-    !active && job.mode === "edit" && job.clipEdit?.status === "failed"
-      ? job.clipEdit
-      : null;
+  const editingClips = useStable(
+    editing
+      ? editClips(job.clipEdit).filter(
+          (clip) => job.clipEdit?.results?.[clip] !== "done",
+        )
+      : [],
+  );
+  const lastEdit = !active && !job.cancelledAt ? editOutcome(job) : null;
+  const failedEdit = lastEdit?.unchanged.length ? lastEdit : null;
+  const drafts = useStable(draftClips(job));
   const saving = job.progress?.stage === "saving";
   // Parts that rarely change keep their identity between polls, so the clip cards
   // and the replay wave (memoised) don't re-render while only the progress moves.
@@ -276,19 +291,16 @@ export function VideoPage({
     rerankLive,
     job,
   ]);
-  // The light editor in the clip viewer: why it can't edit now, the clip it is rendering,
-  // and how to start an edit.
-  const startEdit = useCallback(
-    async (clip: string, change: ClipRange | { undo: true }) => {
+  // The light editor in the clip viewer: why it can't edit now, the clips it is rendering,
+  // and how to render drafts (or Undo).
+  const renderEdits = useCallback(
+    async (body: { clips: string[] } | { clip: string; undo: true }) => {
       try {
-        const response = await fetch(
-          `/api/jobs/${job.id}/clips/${clip.replace(/\.mp4$/, "")}/edit`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(change),
-          },
-        );
+        const response = await fetch(`/api/jobs/${job.id}/edits`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
         if (!response.ok) {
           const body = (await response.json().catch(() => ({}))) as {
             error?: string;
@@ -298,7 +310,7 @@ export function VideoPage({
         await jobsChanged(job.id);
         return true;
       } catch (error) {
-        toast.error("Couldn't start the edit", {
+        toast.error("Couldn't start rendering", {
           description: (error as Error).message,
         });
         return false;
@@ -314,10 +326,10 @@ export function VideoPage({
   const viewerEdit = useMemo<ViewerEdit>(
     () => ({
       blocked: editBlocked,
-      rendering: renderingClip,
-      start: startEdit,
+      rendering: editingClips,
+      render: renderEdits,
     }),
-    [editBlocked, renderingClip, startEdit],
+    [editBlocked, editingClips, renderEdits],
   );
 
   // Post text can be changed on the saved clips of a video that is not running.
@@ -459,13 +471,25 @@ export function VideoPage({
 
           {failedEdit && !comparing && (
             <Notice tone="error">
-              Couldn&apos;t render clip {clipNumber(failedEdit.clip)} again, so
-              it is unchanged
-              {failedEdit.stage && failedEdit.stage in STEP_LABELS
-                ? ` (it stopped at ${STEP_LABELS[failedEdit.stage as ProgressStage].toLowerCase()})`
-                : ""}
-              . Open the clip&apos;s Edit tab to try again.
+              {failedEdit.ok > 0
+                ? `${editedText(failedEdit)}.`
+                : `Couldn't render ${clipList(failedEdit.unchanged)} again, so ${failedEdit.unchanged.length === 1 ? "it is" : "they are"} unchanged${
+                    job.clipEdit?.stage && job.clipEdit.stage in STEP_LABELS
+                      ? ` (it stopped at ${STEP_LABELS[job.clipEdit.stage as ProgressStage].toLowerCase()})`
+                      : ""
+                  }.`}{" "}
+              {failedEdit.unchanged.length === 1
+                ? "Its changes are kept, so you can render it again."
+                : "Their changes are kept, so you can render them again."}
             </Notice>
+          )}
+
+          {drafts.length > 0 && !active && !comparing && (
+            <DraftsBar
+              jobId={job.id}
+              clips={drafts}
+              onRender={() => renderEdits({ clips: drafts })}
+            />
           )}
 
           {comparing && job.error && (
@@ -592,7 +616,8 @@ export function VideoPage({
                   version={clipVersion(clip)}
                   detail={details.get(clip)}
                   replayWeight={job.ranking?.replay?.weight}
-                  rendering={clip === renderingClip}
+                  rendering={editingClips.includes(clip)}
+                  draft={!active && drafts.includes(clip)}
                 />
               ))}
             </div>

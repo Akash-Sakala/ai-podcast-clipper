@@ -9,6 +9,7 @@ import type { ClipDetail } from "~/lib/job-types";
 import { cn } from "~/lib/utils";
 import {
   clipTitle,
+  DraftTag,
   EditedTag,
   FallbackTag,
   isFallback,
@@ -166,6 +167,7 @@ export const ClipCard = memo(function ClipCard({
   outlined = false,
   arrived = false,
   rendering = false,
+  draft = false,
 }: {
   jobId: string;
   clip: string;
@@ -188,6 +190,8 @@ export const ClipCard = memo(function ClipCard({
   arrived?: boolean;
   /** The light editor is rendering this clip again: the card says so over its poster. */
   rendering?: boolean;
+  /** The clip has light-editor changes not rendered yet. */
+  draft?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const base = `/api/media/${jobId}/${clip}`;
@@ -319,7 +323,7 @@ export const ClipCard = memo(function ClipCard({
         </h3>
         <FallbackTag detail={detail} />
         <PeakBadge detail={detail} />
-        <EditedTag detail={detail} />
+        {draft ? <DraftTag /> : <EditedTag detail={detail} />}
         <PostedTag detail={detail} />
         <div className="mt-1 flex items-center justify-between gap-2">
           <span className="text-muted-foreground tabular text-xs">

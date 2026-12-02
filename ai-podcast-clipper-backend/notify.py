@@ -97,14 +97,47 @@ def rerank_outcome(data: dict) -> str | None:
     return last.get("status") if last.get("status") in ("no-clips", "failed") else None
 
 
-def edit_outcome(data: dict) -> tuple[int, bool] | None:
-    """The light editor's last run (editor.py), when it was the last run: (clip number, whether
-    the new clip is in place). None for any other run."""
+def _clip_number(name) -> int:
+    match = re.fullmatch(r"clip_(\d+)\.mp4", str(name or ""))
+    return int(match.group(1)) + 1 if match else 0
+
+
+def _clip_list(numbers: list[int]) -> str:
+    """[4] -> "Clip 4", [4, 5] -> "Clips 4 and 5" (editor.clip_list, capitalised)."""
+    if len(numbers) == 1:
+        return f"Clip {numbers[0]}"
+    return "Clips " + ", ".join(str(n) for n in numbers[:-1]) + f" and {numbers[-1]}"
+
+
+def edit_outcome(data: dict) -> dict | None:
+    """The light editor's last run (editor.py), when it was the last run: {"clips": the
+    numbers of the clips it rendered, "done": those now in place, "unchanged": every clip it
+    was asked for that is not (failed or refused)}. Reads a v1 run ({clip, status}) too.
+    None for any other run."""
     edit = data.get("clipEdit")
     if data.get("mode") != "edit" or not isinstance(edit, dict):
         return None
-    match = re.fullmatch(r"clip_(\d+)\.mp4", str(edit.get("clip") or ""))
-    return (int(match.group(1)) + 1 if match else 0), edit.get("status") == "done"
+    if isinstance(edit.get("clips"), list):
+        names = [str(c) for c in edit["clips"]]
+        results = edit.get("results") if isinstance(edit.get("results"), dict) else {}
+    else:                                   # v1: one clip
+        names = [str(edit.get("clip"))] if edit.get("clip") else []
+        results = {name: "done" if edit.get("status") == "done" else "failed" for name in names}
+    errors = edit.get("errors") if isinstance(edit.get("errors"), dict) else {}
+    done = [name for name in names if results.get(name) == "done"]
+    unchanged = [name for name in names if name not in done] + [name for name in errors if name not in names]
+    return {"clips": [_clip_number(n) for n in names], "done": [_clip_number(n) for n in done],
+            "unchanged": sorted(_clip_number(n) for n in unchanged)}
+
+
+def edit_heading(edit: dict) -> str:
+    clips, done, unchanged = edit["clips"], edit["done"], edit["unchanged"]
+    if done and len(done) == len(clips):
+        return f"Clip {done[0]} is ready again" if len(done) == 1 else f"{len(done)} clips are ready again"
+    if done:
+        return f"{len(done)} of {len(clips)} clips are ready again"
+    asked = clips or unchanged
+    return f"Couldn't render clip {asked[0]} again" if len(asked) == 1 else "Couldn't render the edited clips"
 
 
 def finished_heading(data: dict) -> str | None:
@@ -115,8 +148,7 @@ def finished_heading(data: dict) -> str | None:
         return None
     edit = edit_outcome(data)
     if edit is not None:
-        number, ok = edit
-        return f"Clip {number} is ready again" if ok else f"Couldn't render clip {number} again"
+        return edit_heading(edit)
     outcome = rerank_outcome(data)
     if outcome == "failed" or (status == "failed" and data.get("mode") == "rerank"):
         return "A re-rank failed"
@@ -173,8 +205,11 @@ def finished_body(data: dict) -> str:
     the previous clips are kept."""
     title = display_title(data)
     edit = edit_outcome(data)
-    if edit is not None and not edit[1]:
-        return f"{title}. The clip is unchanged."
+    if edit is not None and edit["unchanged"]:
+        unchanged = edit["unchanged"]
+        if not edit["done"]:
+            return f"{title}. The clip is unchanged." if len(unchanged) == 1 else f"{title}. The clips are unchanged."
+        return f"{title}. {_clip_list(unchanged)} {'is' if len(unchanged) == 1 else 'are'} unchanged."
     outcome = rerank_outcome(data)
     if data.get("status") == "failed" or outcome == "failed":
         text = f"{title}. {failure_text(data)}"
@@ -211,9 +246,14 @@ def toast_xml(heading: str, body: str, url: str) -> str:
             f"</toast>")
 
 
+# PowerShell ends a single-quoted string at any of these, not only at ' (a YouTube title's
+# "Here’s" did); each is doubled to stand for itself.
+PS_SINGLE_QUOTES = re.compile("['‘’‚‛]")
+
+
 def _ps(value: str) -> str:
     """A PowerShell single-quoted string."""
-    return "'" + value.replace("'", "''") + "'"
+    return "'" + PS_SINGLE_QUOTES.sub(lambda m: m.group(0) * 2, value) + "'"
 
 
 def toast_script(xml: str, tag: str) -> str:

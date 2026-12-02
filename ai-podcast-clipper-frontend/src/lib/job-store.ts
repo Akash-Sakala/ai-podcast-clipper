@@ -18,6 +18,8 @@ import { jobDir } from "./paths";
  *                      the owner chooses what to keep (job.json "comparison"); with
  *                      moments.json.new, their moments
  *     clips_previous/, clips_final/   only for a moment while a set is swapped in
+ *     clips_edit/      the light editor's new clips while they download (editor.py)
+ *     edit-spec.json   the light editor's clips to render, until runner.py reads it
  *     runner.log       output of runner.py
  */
 
@@ -100,10 +102,60 @@ export async function createJob(input: {
   return job;
 }
 
+/**
+ * `text` written to `file` whole: a unique temp file, then renamed over it (retried while
+ * Windows has the file open), so a reader never sees half a file.
+ */
+export async function writeFileAtomic(file: string, text: string) {
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await fsp.writeFile(tmp, text, "utf-8");
+    await replaceFile(tmp, file);
+  } catch (error) {
+    await fsp.rm(tmp, { force: true });
+    throw error;
+  }
+}
+
 export async function updateJob(id: string, fields: Partial<Job>) {
   const job = await readJob(id);
   if (!job) return;
   await writeJob({ ...job, ...fields, updatedAt: new Date().toISOString() });
+}
+
+/** Per job, the tail of its queue of read-modify-write changes (mutateJob). */
+const queues = ((
+  globalThis as { __clipperJobQueues?: Map<string, Promise<unknown>> }
+).__clipperJobQueues ??= new Map<string, Promise<unknown>>());
+
+/**
+ * A read-modify-write of job.json that waits for this server's earlier ones on the same job
+ * to finish, so two quick changes (the light editor's drafts, a caption fix) never write
+ * over each other. `change` gets the job as it is now and returns the fields to set (or
+ * null to write nothing); resolves with the job as written, or null when it is gone.
+ * The runner writes job.json too, but these changes are refused while it runs.
+ */
+export function mutateJob(
+  id: string,
+  change: (job: Job) => Partial<Job> | null | Promise<Partial<Job> | null>,
+): Promise<Job | null> {
+  const run = async () => {
+    const job = await readJob(id);
+    if (!job) return null;
+    const fields = await change(job);
+    if (!fields) return job;
+    const next = { ...job, ...fields, updatedAt: new Date().toISOString() };
+    await writeJob(next);
+    return next;
+  };
+  const previous = queues.get(id) ?? Promise.resolve();
+  const result = previous.then(run, run);
+  const tail = result.catch(() => undefined);
+  queues.set(id, tail);
+  void tail.then(() => {
+    if (queues.get(id) === tail) queues.delete(id);
+  });
+  return result;
 }
 
 /**

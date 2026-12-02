@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
-import { editBlocker, sourceVideo } from "~/lib/editing";
+import { editBlocker, sourceVideo, wordFixes } from "~/lib/editing";
 import { getJob } from "~/lib/jobs";
 import { isValidClipName, isValidJobId } from "~/lib/paths";
 import { CLIP_LIMITS, clipSentences, readTranscript } from "~/lib/sentences";
 
 /**
- * The light editor's sentence list for one clip: the transcript's sentences around it,
- * the clip's own first and last, the range the run picked (once edited), the length rule,
- * whether the source video is on this laptop for a preview, and why the clip can't be
- * edited now (null when it can).
+ * The light editor's data for one clip: the transcript's sentences and words around it
+ * (a fixed caption word carries `was`, the word it replaced), the clip's own range
+ * unpadded, the range the run picked (once edited), its unrendered draft, the length rule,
+ * the video's length, whether the source video is on this laptop for the player, and why
+ * the clip can't be edited now (null when it can).
  */
 export async function GET(
   _request: Request,
@@ -30,7 +31,8 @@ export async function GET(
       { status: 404 },
     );
   }
-  const found = clipSentences(await readTranscript(jobId), {
+  const transcript = await readTranscript(jobId);
+  const found = clipSentences(transcript, {
     start: detail.start,
     end: detail.end,
   });
@@ -40,12 +42,26 @@ export async function GET(
       { status: 404 },
     );
   }
+  const fixes = wordFixes(job);
+  const words = found.words.map((w) => {
+    const was = fixes.get(w.i);
+    return was !== undefined && was !== w.text ? { ...w, was } : w;
+  });
+  const lastWord = Array.isArray(transcript)
+    ? Number((transcript.at(-1) as { end?: unknown } | undefined)?.end)
+    : NaN;
   const preview = sourceVideo(job) !== null;
   return NextResponse.json(
     {
       ...found,
+      words,
       original: detail.original ?? null,
+      draft: job.clipDrafts?.[name] ?? null,
       limits: CLIP_LIMITS,
+      duration:
+        job.meta?.duration ??
+        job.engine?.parakeet?.audioSeconds ??
+        (Number.isFinite(lastWord) ? lastWord : found.window.end),
       preview,
       // A YouTube video no longer kept downloads again when the clip renders.
       downloads: !preview && job.source === "youtube",

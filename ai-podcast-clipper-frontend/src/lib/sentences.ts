@@ -26,7 +26,8 @@ const MAX_SENTENCE_S = 30;
 /** Sentences sent around the clip, before and after (more than the list shows at first). */
 const AROUND_S = 180;
 
-type Word = { word: string; start: number; end: number };
+/** A transcript word; `i` is its position in transcript.json (how a caption fix names it). */
+type Word = { word: string; start: number; end: number; i: number };
 type Line = {
   start: number;
   end: number;
@@ -41,16 +42,16 @@ const round2 = (x: number) => Math.round(x * 100) / 100;
 function cleanWords(raw: unknown): Word[] {
   if (!Array.isArray(raw)) return [];
   const words: Word[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
+  raw.forEach((item: unknown, i) => {
+    if (!item || typeof item !== "object") return;
     const w = item as Record<string, unknown>;
     const text = typeof w.word === "string" ? w.word.trim() : "";
     const start = Number(w.start);
     const end = Number(w.end);
-    if (!text || w.start == null || w.end == null) continue;
-    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
-    words.push({ word: text, start, end });
-  }
+    if (!text || w.start == null || w.end == null) return;
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return;
+    words.push({ word: text, start, end, i });
+  });
   return words;
 }
 
@@ -124,31 +125,58 @@ export function sentencesOf(lines: Line[], clip: ClipRange): Sentence[] {
   return out;
 }
 
-export type ClipSentences = {
-  sentences: Sentence[];
-  /** The clip's first and last sentence in `sentences`. */
-  first: number;
-  last: number;
+/** A word of the window: `i` addresses it in transcript.json (caption fixes). */
+export type EditorWord = {
+  i: number;
+  start: number;
+  end: number;
+  text: string;
 };
 
-/** The sentences around a clip (AROUND_S before and after), with the clip's own marked. */
+export type ClipSentences = {
+  sentences: Sentence[];
+  /** The words from the first sentence's start to the last one's end. */
+  words: EditorWord[];
+  /** The span `sentences` cover. */
+  window: ClipRange;
+  /**
+   * The clip's range without its padding: where its first word starts and its last word
+   * ends (what the editor's handles and a draft's start and end mean).
+   */
+  range: ClipRange;
+};
+
+/**
+ * The sentences around a clip (AROUND_S before and after) and their words, with the clip's
+ * own range unpadded. `clip` is the range as rendered (padded, see editor.py).
+ */
 export function clipSentences(
   raw: unknown,
   clip: ClipRange,
 ): ClipSentences | null {
-  const lines = buildLines(cleanWords(raw));
+  const all = cleanWords(raw);
+  const lines = buildLines(all);
   if (!lines.length) return null;
-  const all = sentencesOf(lines, clip);
-  const sentences = all.filter(
+  const sentences = sentencesOf(lines, clip).filter(
     (s) => s.end >= clip.start - AROUND_S && s.start <= clip.end + AROUND_S,
   );
-  const first = sentences.findIndex((s) => s.start >= clip.start - 0.01);
-  let last = -1;
-  sentences.forEach((s, i) => {
-    if (s.end <= clip.end + 0.01) last = i;
-  });
-  if (first < 0 || last < first) return null;
-  return { sentences, first, last };
+  const inside = all.filter(
+    (w) => w.start >= clip.start - 0.01 && w.end <= clip.end + 0.01,
+  );
+  if (!sentences.length || !inside.length) return null;
+  const window = {
+    start: sentences[0]!.start,
+    end: sentences[sentences.length - 1]!.end,
+  };
+  const words = all
+    .filter((w) => w.end >= window.start - 0.01 && w.start <= window.end + 0.01)
+    .map((w) => ({ i: w.i, start: w.start, end: w.end, text: w.word }));
+  return {
+    sentences,
+    words,
+    window,
+    range: { start: inside[0]!.start, end: inside[inside.length - 1]!.end },
+  };
 }
 
 /** The job's transcript words (transcript.json), or null when there is none. */
