@@ -152,7 +152,10 @@ def record_run(job: Job, *, mode: str, status: str, started: float, timings: dic
         entry["maxClips"] = settings.MAX_CLIPS
         entry["promptVersion"] = prompt_version()
         entry["usdInr"] = fx.usd_inr(data_dir, log=log)
-        sources = clip_sources(job, details, ranking) if status != "failed" else None
+        # An edit or a post-text rewrite changes one clip: the video's clip sources stay those of
+        # the run that picked its clips.
+        picked = mode in ("full", "rerank", "render")
+        sources = clip_sources(job, details, ranking) if status != "failed" and picked else None
         if sources:
             entry["clipSources"] = sources
         entry.update(extra or {})

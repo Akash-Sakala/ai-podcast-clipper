@@ -140,10 +140,12 @@ export function stepsFor(job: StageJob): Step[] {
         "saving",
       ] as const
     ).map(step);
+    // Render again and the light editor's edits render saved moments: no audio, no ranking.
+    const rendersOnly = job.mode === "render" || job.mode === "edit";
     return steps.filter((step) => {
       if (step.stage === "audio" || step.stage === "transcribing")
-        return job.mode !== "rerank" && job.mode !== "render";
-      if (step.stage === "ranking") return job.mode !== "render";
+        return job.mode !== "rerank" && !rendersOnly;
+      if (step.stage === "ranking") return !rendersOnly;
       if (step.stage === "downloading") return job.source === "youtube";
       return true;
     });
@@ -245,6 +247,10 @@ export function stageSentence(
     case "ranking":
       return `Finding the best moments${meanwhile(job)}`;
     case "rendering":
+      if (job.mode === "edit" && editCount(job) <= 1)
+        return "Rendering the clip";
+      if (job.mode === "edit" && !p?.total)
+        return `Rendering ${editCount(job)} clips`;
       if (!p?.total) return "Rendering clips";
       // Clips render at the same time; older runners rendered one after another.
       if (typeof p.fraction === "number") {
@@ -257,8 +263,19 @@ export function stageSentence(
       }
       return `Rendering clip ${Math.min((p.done ?? 0) + 1, p.total)} of ${p.total}`;
     case "saving":
-      return "Saving clips";
+      return savingText(job);
   }
+}
+
+/** How many clips the light editor's run renders (its progress may not say yet). */
+function editCount(job: StageJob) {
+  return job.progress?.total ?? job.clipEdit?.clips?.length ?? 1;
+}
+
+/** The light editor saves one clip or several. */
+function savingText(job: StageJob) {
+  if (job.mode !== "edit") return "Saving clips";
+  return editCount(job) > 1 ? "Saving the clips" : "Saving the clip";
 }
 
 /** A few words for the browser tab: "Transcribing", "Sending audio, 45%", "Rendering, 2 of 5 ready". */
@@ -286,7 +303,7 @@ export function shortStage(job: StageJob) {
         ? `Rendering, ${p.done} of ${p.total} ready`
         : "Rendering";
     case "saving":
-      return "Saving clips";
+      return savingText(job);
   }
 }
 

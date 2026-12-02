@@ -10,6 +10,8 @@ Deploy once with `modal deploy main.py`. The local runner (runner.py) works in t
     render_clips (CPU)          phase 2, once the laptop has uploaded each chosen clip's footage:
         Renderer.render x N (GPU)        one container per clip, all at once:
                                          LR-ASD speaker crop, subtitles, one encode
+    write_post (CPU)            the light editor's Rewrite: post text again for an edited clip
+                                (one Gemini call; the runner sends the moment and its words)
 
 transcript="parakeet"  transcribe <media> (audio.m4a / audio.flac, or the whole input.mp4).
 transcript="reuse"     re-rank & re-render: reuse the transcript.json the runner uploaded.
@@ -37,7 +39,8 @@ Contract with runner.py (keep it when changing these functions):
 - transcribe_and_rank returns {"moments", "ranking", "timings", "transcription", "subtitles",
   "clipWords", "gpu", "usages", "orchestratorSeconds", "orchestrator"}; render_clips returns
   {"clips", "errors", "timings", "clipTimings", "gpu", "cost", "usages", "orchestratorSeconds",
-  "orchestrator"}. "usages" (one per container call: gpu, cpu, memoryGiB, seconds,
+  "orchestrator"}; write_post returns {"posts", "ranking", "cost", "usages",
+  "orchestratorSeconds", "orchestrator"}. "usages" (one per container call: gpu, cpu, memoryGiB, seconds,
   enterSeconds, stage) are priced on the laptop (costs.estimate).
 
 runner.py removes /<job_id> as soon as the clips are on the laptop: no video or audio stays
@@ -554,6 +557,26 @@ def transcribe_and_rank(job_id: str, max_clips: int = DEFAULT_MAX_CLIPS, context
             "subtitles": subtitles, "clipWords": clip_words_list,
             "gpu": ", ".join(sorted({costs.gpu_label(g) or g for g in gpus if g})) or None,
             "usages": usages, "orchestratorSeconds": seconds, "orchestrator": orchestrator}
+
+
+@app.function(timeout=300, retries=0, cpu=PROCESS_JOB_CPU, memory=PROCESS_JOB_MEMORY_MB,
+              secrets=[secret, settings_secret])
+def write_post(clip_moments: list, words: list, context: dict | None = None) -> dict:
+    """The light editor's Rewrite: post text (title, caption, hashtags) written again for clips
+    whose start or end changed, in one Gemini call (moments.write_post_text). `words`: the
+    transcript words around those clips. Returns {"posts": one post (or None) per moment,
+    "ranking": the call's report (tokens, for its cost), "cost", ...} in the shape the runner
+    prices (billing.job_cost)."""
+    job_started, job_cpu = time.time(), cpu_seconds()
+    ranking: dict = {}
+    client = moment_selection.make_client(os.environ["GEMINI_API_KEY"])
+    model = os.environ.get("GEMINI_MODEL") or moment_selection.GEMINI_MODELS[0]
+    drafts = [{k: v for k, v in m.items() if k not in ("post", "original")} for m in clip_moments]
+    moment_selection.write_post_text(drafts, words, client, model, context, report=ranking)
+    seconds, orchestrator = orchestrator_usage(job_started, job_cpu)
+    cost = costs.estimate([], orchestrator_seconds=seconds, orchestrator=orchestrator)
+    return {"posts": [d.get("post") for d in drafts], "ranking": ranking, "cost": cost, "usages": [],
+            "orchestratorSeconds": seconds, "orchestrator": orchestrator}
 
 
 @app.function(timeout=3600, retries=0, cpu=PROCESS_JOB_CPU, memory=PROCESS_JOB_MEMORY_MB,

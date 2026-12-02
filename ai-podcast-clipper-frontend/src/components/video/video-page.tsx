@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   currentStage,
@@ -21,10 +21,22 @@ import {
   failedStepIndex,
   failureSentence,
   fallbackCount,
+  STEP_LABELS,
   youtubeTroubleText,
 } from "~/lib/format";
 import { jobsChanged, useJob } from "~/lib/job-sync";
-import { isActive, rerankOutcome, type Job } from "~/lib/job-types";
+import {
+  clipList,
+  draftClips,
+  editClips,
+  editedText,
+  editHeading,
+  editOutcome,
+  isActive,
+  rerankOutcome,
+  type Job,
+  type ProgressStage,
+} from "~/lib/job-types";
 import { duration, ease } from "~/lib/motion";
 import { defaultCredit } from "~/lib/post-text";
 import type { Currency } from "~/lib/settings-types";
@@ -41,6 +53,7 @@ import { useComparisonSelection } from "./compare-selection";
 import {
   ClipViewerProvider,
   type ViewerClip,
+  type ViewerEdit,
   type ViewerList,
 } from "./clip-viewer";
 import { clipVersionOf, CompareView, RerankProgressView } from "./compare-view";
@@ -48,14 +61,35 @@ import { DetailsPanel } from "./details-panel";
 import { ClipPlaces, LiveClips } from "./live-clips";
 import { Notice } from "./notice";
 import { FailedRail, ProgressStrip } from "./progress-strip";
+import { DraftsBar } from "./drafts-bar";
 import { finishedClips, readyText, RunFinished } from "./run-finished";
 import { useJobActions } from "./use-job-actions";
 import { YouTubeIcon } from "../youtube-icon";
 
-type FinishedRun = { clips: number; seconds: number | null; fresh: boolean };
+type FinishedRun = {
+  clips: number;
+  seconds: number | null;
+  fresh: boolean;
+  /** The light editor's words ("Clip 3 rendered again"). */
+  text?: string;
+};
 
 /** The banner for a run that just ended ("5 clips ready in 6 min 12 s"), or null (none). */
 function finishedRunOf(job: Job): FinishedRun | null {
+  if (job.mode === "edit") {
+    // Only when every clip made it: a failure (or partial one) says so in a notice, a
+    // cancelled run says nothing.
+    const edit = editOutcome(job);
+    if (!edit?.ok || edit.ok < edit.clips.length || job.status !== "done")
+      return null;
+    const total = job.timings?.total;
+    return {
+      clips: edit.ok,
+      fresh: false,
+      seconds: typeof total === "number" ? total : null,
+      text: editedText(edit),
+    };
+  }
   // A re-rank that made no new set next to earlier clips: the page stays as it was.
   if (rerankOutcome(job) && job.clips.length) return null;
   const result = finishedClips(job);
@@ -67,6 +101,26 @@ function finishedRunOf(job: Job): FinishedRun | null {
 /** The toast for a run that just ended, in the same words as its banner. */
 function toastRunEnd(job: Job) {
   const id = `finished-${job.id}`;
+  if (job.mode === "edit") {
+    const edit = editOutcome(job);
+    if (!edit || job.cancelledAt) return;
+    if (edit.ok && edit.ok === edit.clips.length)
+      toast.success(editedText(edit), { id });
+    else if (edit.ok)
+      toast.error(editedText(edit), {
+        id,
+        description: "Its changes are kept: render it again from its Edit tab.",
+      });
+    else
+      toast.error(editHeading(edit), {
+        id,
+        description:
+          edit.unchanged.length > 1
+            ? "The clips are unchanged; their changes are kept."
+            : "The clip is unchanged; its changes are kept.",
+      });
+    return;
+  }
   const outcome = rerankOutcome(job);
   if (outcome && job.clips.length) {
     const kept = "Your previous clips are kept.";
@@ -122,6 +176,18 @@ export function VideoPage({
 
   const { busy, rerank, retry, renderAgain, cancel, remove } = useJobActions();
   const isBusy = busy === job.id;
+  // The light editor renders edited clips again: the page stays as it is, their cards say so.
+  const editing = active && job.mode === "edit";
+  const editingClips = useStable(
+    editing
+      ? editClips(job.clipEdit).filter(
+          (clip) => job.clipEdit?.results?.[clip] !== "done",
+        )
+      : [],
+  );
+  const lastEdit = !active && !job.cancelledAt ? editOutcome(job) : null;
+  const failedEdit = lastEdit?.unchanged.length ? lastEdit : null;
+  const drafts = useStable(draftClips(job));
   const saving = job.progress?.stage === "saving";
   // Parts that rarely change keep their identity between polls, so the clip cards
   // and the replay wave (memoised) don't re-render while only the progress moves.
@@ -225,6 +291,47 @@ export function VideoPage({
     rerankLive,
     job,
   ]);
+  // The light editor in the clip viewer: why it can't edit now, the clips it is rendering,
+  // and how to render drafts (or Undo).
+  const renderEdits = useCallback(
+    async (body: { clips: string[] } | { clip: string; undo: true }) => {
+      try {
+        const response = await fetch(`/api/jobs/${job.id}/edits`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (!response.ok) {
+          const body = (await response.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          throw new Error(body.error ?? `Request failed (${response.status})`);
+        }
+        await jobsChanged(job.id);
+        return true;
+      } catch (error) {
+        toast.error("Couldn't start rendering", {
+          description: (error as Error).message,
+        });
+        return false;
+      }
+    },
+    [job.id],
+  );
+  const editBlocked = comparison
+    ? "A re-rank's new clips are waiting. Keep a set first."
+    : active && !editing
+      ? "This video is running. Edit its clips once it is done."
+      : null;
+  const viewerEdit = useMemo<ViewerEdit>(
+    () => ({
+      blocked: editBlocked,
+      rendering: editingClips,
+      render: renderEdits,
+    }),
+    [editBlocked, editingClips, renderEdits],
+  );
+
   // Post text can be changed on the saved clips of a video that is not running.
   const viewerPost = useMemo(
     () => ({
@@ -240,6 +347,7 @@ export function VideoPage({
       lists={viewerLists}
       replayWeight={job.ranking?.replay?.weight}
       post={viewerPost}
+      edit={viewerEdit}
     >
       <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         <Link
@@ -356,9 +464,33 @@ export function VideoPage({
                 clips={finishedRun.clips}
                 seconds={finishedRun.seconds}
                 fresh={finishedRun.fresh}
+                text={finishedRun.text}
               />
             ) : null}
           </AnimatePresence>
+
+          {failedEdit && !comparing && (
+            <Notice tone="error">
+              {failedEdit.ok > 0
+                ? `${editedText(failedEdit)}.`
+                : `Couldn't render ${clipList(failedEdit.unchanged)} again, so ${failedEdit.unchanged.length === 1 ? "it is" : "they are"} unchanged${
+                    job.clipEdit?.stage && job.clipEdit.stage in STEP_LABELS
+                      ? ` (it stopped at ${STEP_LABELS[job.clipEdit.stage as ProgressStage].toLowerCase()})`
+                      : ""
+                  }.`}{" "}
+              {failedEdit.unchanged.length === 1
+                ? "Its changes are kept, so you can render it again."
+                : "Their changes are kept, so you can render them again."}
+            </Notice>
+          )}
+
+          {drafts.length > 0 && !active && !comparing && (
+            <DraftsBar
+              jobId={job.id}
+              clips={drafts}
+              onRender={() => renderEdits({ clips: drafts })}
+            />
+          )}
 
           {comparing && job.error && (
             <Notice tone="error">
@@ -439,7 +571,11 @@ export function VideoPage({
           )}
 
           {replay?.available && job.clips.length > 0 && (
-            <ReplayWave replay={replay} clips={waveClips} dimmed={active} />
+            <ReplayWave
+              replay={replay}
+              clips={waveClips}
+              dimmed={active && !editing}
+            />
           )}
 
           {comparing ? (
@@ -469,7 +605,7 @@ export function VideoPage({
             <div
               className={cn(
                 "grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5",
-                active && "opacity-50",
+                active && !editing && "opacity-50",
               )}
             >
               {job.clips.map((clip) => (
@@ -480,6 +616,8 @@ export function VideoPage({
                   version={clipVersion(clip)}
                   detail={details.get(clip)}
                   replayWeight={job.ranking?.replay?.weight}
+                  rendering={editingClips.includes(clip)}
+                  draft={!active && drafts.includes(clip)}
                 />
               ))}
             </div>

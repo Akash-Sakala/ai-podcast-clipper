@@ -3,7 +3,10 @@
 import base64
 import json
 import subprocess
+import sys
 import time
+
+import pytest
 
 import notify
 
@@ -131,6 +134,33 @@ def test_toast_xml_and_script_escape_titles():
     assert "Jerry''s" in script and "CreateToastNotifier($id).Show($toast)" in script
     # Checked in the notification history, with PowerShell's own id as the fallback.
     assert "History.GetHistory($id)" in script and notify.FALLBACK_AUMID in script
+
+
+CURLY_TITLE = "LinkedIn CEO: The Job Market Is Frozen. Here’s How People ‘Still’ Get ‚Hired‛"
+
+
+def test_curly_quotes_in_a_title_are_escaped_for_powershell():
+    # PowerShell ends a single-quoted string at ’ ‘ ‚ ‛ too, not only at ': each is doubled.
+    assert notify._ps("it's Here’s ‘a’ ‚b‛") == \
+        "'it''s Here’’s ‘‘a’’ ‚‚b‛‛'"
+    script = notify.toast_script(notify.toast_xml("Clip 4 is ready again", f"{CURLY_TITLE}. Took 1 min.",
+                                                  "http://127.0.0.1:3000/videos/a"), "finished-x")
+    assert "Here’’s" in script and "‘‘Still’’" in script
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell is only on Windows")
+def test_windows_powershell_parses_the_toast_script_of_a_curly_title(tmp_path):
+    # Parse only (nothing is shown): the 2026-12-01 notification failed with a ParserError here.
+    script = notify.toast_script(notify.toast_xml("Clip 4 is ready again", f"{CURLY_TITLE}. Took 1 min.",
+                                                  "http://127.0.0.1:3000/videos/a"), "finished-x")
+    path = tmp_path / "toast.ps1"
+    path.write_text(script, encoding="utf-8-sig")
+    check = ("$e = $null; $t = $null; "
+             f"[void][System.Management.Automation.Language.Parser]::ParseFile('{path}', [ref]$t, [ref]$e); "
+             "$e.Count")
+    result = subprocess.run([notify.powershell_exe(), "-NoProfile", "-NonInteractive", "-Command", check],
+                            capture_output=True, text=True, timeout=60)
+    assert result.stdout.strip() == "0", result.stdout + result.stderr
 
 
 def test_it_is_a_reminder_with_buttons_so_do_not_disturb_lets_it_through():

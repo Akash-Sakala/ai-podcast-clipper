@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Download,
   Info,
+  Loader2,
   Pause,
   Play,
   Volume2,
@@ -28,11 +29,16 @@ import { duration, ease } from "~/lib/motion";
 import { cn } from "~/lib/utils";
 import {
   clipTitle,
+  EditedTag,
   FallbackTag,
   isFallback,
   PeakBadge,
   ScoreDetails,
 } from "../clip-details";
+import { Segmented } from "../ui/segmented";
+import { EditPanel, type ViewerEdit } from "./edit-panel";
+import { EditPlayer } from "./edit-player";
+import { useEditSession } from "./use-edit-session";
 import { PostPanel, usePostDraft } from "./post-panel";
 import { useLatest } from "~/lib/use-latest";
 import { useMounted } from "~/lib/use-mounted";
@@ -41,6 +47,11 @@ import { useMounted } from "~/lib/use-mounted";
 export type ViewerList = "main" | "new";
 
 export type ViewerClip = { name: string; detail?: ClipDetail; version: string };
+
+export type { ViewerEdit };
+
+/** The viewer's side panel: the clip's details and post text, or the light editor. */
+type Tab = "details" | "edit";
 
 /** Post text in the viewer: the video's default credit line and whether the text can be changed. */
 export type ViewerPost = {
@@ -103,15 +114,20 @@ export function ClipViewerProvider({
   lists,
   replayWeight,
   post,
+  edit,
   children,
 }: {
   jobId: string;
   lists: Record<ViewerList, ViewerClip[]>;
   replayWeight?: number;
   post?: ViewerPost;
+  /** The light editor, for the clips on the page ("main"); absent: no Edit tab. */
+  edit?: ViewerEdit;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState<Open | null>(null);
+  // The side panel's tab stays as it was from clip to clip while the viewer is open.
+  const [tab, setTab] = useState<Tab>("details");
   // The viewer lives in a portal on <body>, made after the page has hydrated.
   const mounted = useMounted();
   /** The viewer added a history entry, so closing goes Back instead of replacing. */
@@ -196,11 +212,17 @@ export function ClipViewerProvider({
                 replayWeight={replayWeight ?? 0.4}
                 credit={post?.credit ?? ""}
                 editable={post?.editable.includes(open.list) ?? false}
+                edit={open.list === "main" ? (edit ?? null) : null}
+                tab={tab}
+                onTab={setTab}
                 onGo={(i) => {
                   const next = clips[i];
                   if (next) go(next.name);
                 }}
-                onClose={close}
+                onClose={() => {
+                  setTab("details");
+                  close();
+                }}
               />
             )}
           </AnimatePresence>,
@@ -237,6 +259,9 @@ function ClipViewer({
   replayWeight,
   credit,
   editable,
+  edit,
+  tab: chosenTab,
+  onTab,
   onGo,
   onClose,
 }: {
@@ -249,6 +274,10 @@ function ClipViewer({
   replayWeight: number;
   credit: string;
   editable: boolean;
+  /** The light editor for this clip's set, or null (a re-rank's new set has none). */
+  edit: ViewerEdit | null;
+  tab: Tab;
+  onTab: (tab: Tab) => void;
   onGo: (index: number) => void;
   onClose: () => void;
 }) {
@@ -277,6 +306,18 @@ function ClipViewer({
   const [time, setTime] = useState(0);
   const [total, setTotal] = useState(0);
   const [sheet, setSheet] = useState(false);
+  const tab = edit ? chosenTab : "details";
+  // The light editor (Edit tab): its session is shared by the stage, where the video the
+  // clip was cut from plays with a timeline, and the side panel.
+  const session = useEditSession({
+    jobId,
+    clip: clip.name,
+    detail,
+    edit,
+    on: tab === "edit" && !!edit,
+  });
+  const editing = tab === "edit" && !!edit;
+  const player = editing && !!session.data?.preview;
   const post = usePostDraft({
     jobId,
     clip: clip.name,
@@ -339,14 +380,17 @@ function ClipViewer({
     if (v.paused) void v.play();
     else v.pause();
   }, []);
+  // One mute for the clip and the editor's player.
   const toggleMute = useCallback(() => {
-    const v = video.current;
-    if (!v) return;
-    v.muted = !v.muted;
-    setMuted(v.muted);
+    setMuted((was) => {
+      if (video.current) video.current.muted = !was;
+      return !was;
+    });
   }, []);
 
   // Keyboard: move, play, mute, close; Tab stays inside the viewer.
+  // In the Edit tab with the player: Space plays it, the arrows seek (Shift: 1 s), I and O
+  // set the start and end at the playhead, S and E play across the start and end.
   const latest = useLatest({
     onGo,
     onClose,
@@ -355,14 +399,37 @@ function ClipViewer({
     index,
     hasNext,
     hasPrevious,
+    session: player ? session : null,
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const k = latest.current;
       const target = event.target as HTMLElement;
       const inRange = target instanceof HTMLInputElement;
+      if (event.defaultPrevented) return; // a control used the key (a handle, a tab)
       if (event.key !== "Escape" && event.key !== "Tab" && isTyping(target))
         return;
+      const s = k.session;
+      if (s && !event.ctrlKey && !event.metaKey) {
+        const key = event.key.toLowerCase();
+        let used = true;
+        if (event.key === " " && !(target instanceof HTMLButtonElement))
+          s.toggle();
+        else if (event.key === "ArrowLeft" || event.key === "ArrowRight")
+          s.seek(
+            s.clock.now() +
+              (event.key === "ArrowLeft" ? -1 : 1) * (event.shiftKey ? 1 : 5),
+          );
+        else if (key === "i") s.setAtPlayhead("start");
+        else if (key === "o") s.setAtPlayhead("end");
+        else if (key === "s") s.hearStart();
+        else if (key === "e") s.hearEnd();
+        else used = false;
+        if (used) {
+          event.preventDefault();
+          return;
+        }
+      }
       if (event.key === "Escape") {
         event.preventDefault();
         k.onClose();
@@ -442,34 +509,65 @@ function ClipViewer({
         <div>
           <FallbackTag detail={detail} />
           <PeakBadge detail={detail} />
+          <EditedTag detail={detail} />
         </div>
       </div>
-      <div className="flex gap-2">
-        <a
-          href={download}
-          download={`${String(rank).padStart(2, "0")} ${title}.mp4`}
-          className="bg-muted hover:bg-accent press inline-flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium pointer-coarse:h-11"
-        >
-          <Download className="size-4" aria-hidden />
-          Download
-        </a>
-      </div>
-      <div className="border-t pt-4">
-        <PostPanel
-          api={post}
-          editable={editable}
-          hasPost={Boolean(detail?.post)}
-          readOnlyNote={
-            list === "new"
-              ? "Keep this set to edit the text and mark clips as posted."
-              : "You can edit the text once the video is done."
-          }
+      {edit && (
+        <Segmented
+          label="Clip panel"
+          value={tab}
+          options={[
+            ["details", "Details"],
+            ["edit", "Edit"],
+          ]}
+          onChange={onTab}
         />
-      </div>
-      {detail && (
-        <div className="border-t pt-4">
-          <ScoreDetails detail={detail} weight={replayWeight} />
-        </div>
+      )}
+      {tab === "edit" && edit ? (
+        <EditPanel session={session} />
+      ) : (
+        <>
+          <div className="flex gap-2">
+            <a
+              href={download}
+              download={`${String(rank).padStart(2, "0")} ${title}.mp4`}
+              className="bg-muted hover:bg-accent press inline-flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium pointer-coarse:h-11"
+            >
+              <Download className="size-4" aria-hidden />
+              Download
+            </a>
+          </div>
+          <div className="border-t pt-4">
+            <PostPanel
+              api={post}
+              editable={editable}
+              hasPost={Boolean(detail?.post)}
+              rewrite={
+                edit &&
+                editable &&
+                detail?.original &&
+                !edit.blocked &&
+                !edit.rendering.length
+                  ? {
+                      jobId,
+                      clip: clip.name,
+                      userEdited: !!detail.post?.edited,
+                    }
+                  : null
+              }
+              readOnlyNote={
+                list === "new"
+                  ? "Keep this set to edit the text and mark clips as posted."
+                  : "You can edit the text once the video is done."
+              }
+            />
+          </div>
+          {detail && (
+            <div className="border-t pt-4">
+              <ScoreDetails detail={detail} weight={replayWeight} />
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -529,97 +627,122 @@ function ClipViewer({
       </div>
 
       <div className="flex h-full w-full items-center justify-center sm:gap-8 sm:px-6 sm:py-20">
-        {/* The clip, as tall as the screen allows. */}
-        <div
-          ref={stage}
-          style={{ transformOrigin: "0 0" }}
-          className="relative aspect-[9/16] h-full max-w-full overflow-hidden bg-black sm:rounded-xl"
-        >
-          <video
-            key={clip.name}
-            ref={video}
-            src={src}
-            poster={src.replace(/\.mp4\?/, ".jpg?")}
-            playsInline
-            preload="auto"
-            aria-label={title}
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
-            onEnded={() => setPlaying(false)}
-            onLoadedMetadata={(e) => setTotal(e.currentTarget.duration)}
-            onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-            onPointerDown={(e) => {
-              touch.current = { y: e.clientY, x: e.clientX };
-            }}
-            onPointerUp={(e) => {
-              const start = touch.current;
-              touch.current = null;
-              if (!start) return;
-              const dy = e.clientY - start.y;
-              if (e.pointerType !== "mouse" && Math.abs(dy) > 60) {
-                if (dy < 0 && hasNext) onGo(index + 1);
-                else if (dy > 0 && hasPrevious) onGo(index - 1);
-                return;
-              }
-              if (Math.abs(dy) < 12) toggle();
-            }}
-            className="size-full touch-none object-contain"
-          />
-          {!playing && (
-            <button
-              type="button"
-              aria-label="Play"
-              onClick={toggle}
-              className="pop-in absolute top-1/2 left-1/2 inline-flex size-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white"
-            >
-              <Play className="ml-1 size-7" aria-hidden />
-            </button>
-          )}
-          {/* Player controls along the bottom of the clip. */}
-          <div className="absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 bg-gradient-to-t from-black/80 to-transparent px-2 pt-8 pb-2 text-white max-sm:pb-24">
-            <button
-              type="button"
-              aria-label={playing ? "Pause" : "Play"}
-              onClick={toggle}
-              className="press inline-flex size-10 items-center justify-center rounded-full hover:bg-white/15 pointer-coarse:size-11"
-            >
-              {playing ? (
-                <Pause className="size-5" aria-hidden />
-              ) : (
-                <Play className="size-5" aria-hidden />
-              )}
-            </button>
-            <input
-              type="range"
-              min={0}
-              max={total || 0}
-              step={0.1}
-              value={Math.min(time, total || 0)}
-              aria-label="Position in the clip"
-              aria-valuetext={`${timecode(time)} of ${timecode(total)}`}
-              onChange={(e) => {
-                const v = video.current;
-                if (v) v.currentTime = Number(e.target.value);
-              }}
-              className="accent-tally h-1 min-w-0 flex-1 cursor-pointer"
+        {player ? (
+          <div className="flex h-full max-w-4xl min-w-0 flex-1 flex-col justify-start overflow-y-auto pt-16 pb-24 sm:justify-center sm:overflow-visible sm:p-0">
+            <EditPlayer
+              key={clip.name}
+              session={session}
+              muted={muted}
+              onMute={toggleMute}
             />
-            <span className="tabular shrink-0 text-xs text-white/80">
-              {timecode(time)} / {timecode(total)}
-            </span>
-            <button
-              type="button"
-              aria-label={muted ? "Turn sound on" : "Mute"}
-              onClick={toggleMute}
-              className="press inline-flex size-10 items-center justify-center rounded-full hover:bg-white/15 pointer-coarse:size-11"
-            >
-              {muted ? (
-                <VolumeX className="size-5" aria-hidden />
-              ) : (
-                <Volume2 className="size-5" aria-hidden />
-              )}
-            </button>
           </div>
-        </div>
+        ) : editing && !session.data && !session.error ? (
+          <div className="flex h-full max-w-4xl min-w-0 flex-1 items-center px-3 pt-16 pb-24 sm:p-0">
+            <p className="flex aspect-video w-full items-center justify-center gap-2 rounded-xl bg-white/5 text-sm text-white/60">
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+              Loading the video
+            </p>
+          </div>
+        ) : (
+          /* The clip, as tall as the screen allows. */
+          <div
+            ref={stage}
+            style={{ transformOrigin: "0 0" }}
+            className="relative aspect-[9/16] h-full max-w-full overflow-hidden bg-black sm:rounded-xl"
+          >
+            <video
+              key={clip.name}
+              ref={video}
+              src={src}
+              poster={src.replace(/\.mp4\?/, ".jpg?")}
+              playsInline
+              preload="auto"
+              aria-label={title}
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+              onEnded={() => setPlaying(false)}
+              onLoadedMetadata={(e) => setTotal(e.currentTarget.duration)}
+              onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+              onPointerDown={(e) => {
+                touch.current = { y: e.clientY, x: e.clientX };
+              }}
+              onPointerUp={(e) => {
+                const start = touch.current;
+                touch.current = null;
+                if (!start) return;
+                const dy = e.clientY - start.y;
+                if (e.pointerType !== "mouse" && Math.abs(dy) > 60) {
+                  if (dy < 0 && hasNext) onGo(index + 1);
+                  else if (dy > 0 && hasPrevious) onGo(index - 1);
+                  return;
+                }
+                if (Math.abs(dy) < 12) toggle();
+              }}
+              className="size-full touch-none object-contain"
+            />
+            {editing && session.data && session.data.downloads && (
+              <p className="absolute inset-x-3 top-16 z-10 rounded-lg bg-black/75 px-3 py-2 text-sm leading-snug text-white sm:top-3">
+                The original video is no longer on this laptop: the player needs
+                it. You can still edit by sentence; rendering downloads it
+                again.
+              </p>
+            )}
+            {!playing && (
+              <button
+                type="button"
+                aria-label="Play"
+                onClick={toggle}
+                className="pop-in absolute top-1/2 left-1/2 inline-flex size-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white"
+              >
+                <Play className="ml-1 size-7" aria-hidden />
+              </button>
+            )}
+            {/* Player controls along the bottom of the clip. */}
+            <div className="absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 bg-gradient-to-t from-black/80 to-transparent px-2 pt-8 pb-2 text-white max-sm:pb-24">
+              <button
+                type="button"
+                aria-label={playing ? "Pause" : "Play"}
+                onClick={toggle}
+                className="press inline-flex size-10 items-center justify-center rounded-full hover:bg-white/15 pointer-coarse:size-11"
+              >
+                {playing ? (
+                  <Pause className="size-5" aria-hidden />
+                ) : (
+                  <Play className="size-5" aria-hidden />
+                )}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={total || 0}
+                step={0.1}
+                value={Math.min(time, total || 0)}
+                aria-label="Position in the clip"
+                aria-valuetext={`${timecode(time)} of ${timecode(total)}`}
+                onChange={(e) => {
+                  const v = video.current;
+                  if (v) v.currentTime = Number(e.target.value);
+                }}
+                className="accent-tally h-1 min-w-0 flex-1 cursor-pointer"
+              />
+              <span className="tabular shrink-0 text-xs text-white/80">
+                {timecode(time)} / {timecode(total)}
+              </span>
+              <button
+                type="button"
+                aria-label={muted ? "Turn sound on" : "Mute"}
+                onClick={toggleMute}
+                className="press inline-flex size-10 items-center justify-center rounded-full hover:bg-white/15 pointer-coarse:size-11"
+              >
+                {muted ? (
+                  <VolumeX className="size-5" aria-hidden />
+                ) : (
+                  <Volume2 className="size-5" aria-hidden />
+                )}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Wide screens: the details beside the clip. */}
         <aside className="bg-card hidden max-h-full w-80 shrink-0 overflow-y-auto rounded-xl border p-5 sm:block">

@@ -1,9 +1,9 @@
 "use client";
 
-import { Check, Copy, RotateCw } from "lucide-react";
+import { Check, Copy, Loader2, RotateCw, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { ClipDetail, Platform } from "~/lib/job-types";
+import type { ClipDetail, ClipPost, Platform } from "~/lib/job-types";
 import { jobsChanged } from "~/lib/job-sync";
 import {
   cleanHashtags,
@@ -152,7 +152,17 @@ export function usePostDraft({
     if (failed.current) void send(failed.current);
   };
 
-  return { draft, posted, state, edit, leave, togglePosted, retry };
+  /** New text saved by the server (Rewrite): it replaces the draft and anything unsaved. */
+  const replace = (post: ClipPost) => {
+    window.clearTimeout(timer.current);
+    pending.current = null;
+    failed.current = null;
+    setDraft(draftOf({ ...detail, post } as ClipDetail, fallbackTitle, credit));
+    setPosted(post.posted ?? {});
+    setState("idle");
+  };
+
+  return { draft, posted, state, edit, leave, togglePosted, retry, replace };
 }
 
 export type PostDraftApi = ReturnType<typeof usePostDraft>;
@@ -177,12 +187,15 @@ export function PostPanel({
   editable,
   hasPost,
   readOnlyNote,
+  rewrite,
 }: {
   api: PostDraftApi;
   editable: boolean;
   /** Gemini wrote text for this clip (older clips have none). */
   hasPost: boolean;
   readOnlyNote?: string;
+  /** The clip was moved in the light editor: Gemini can write its text again. */
+  rewrite?: { jobId: string; clip: string; userEdited: boolean } | null;
 }) {
   const { draft, posted, state, edit, leave, togglePosted, retry } = api;
   const [copied, setCopied] = useState<string | null>(null);
@@ -275,6 +288,7 @@ export function PostPanel({
           {copied === "all" ? "Copied" : "Copy all"}
         </button>
       </div>
+      {rewrite && <RewriteRow {...rewrite} api={api} />}
       {!editable && readOnlyNote ? (
         <p className="text-muted-foreground text-xs leading-relaxed">
           {readOnlyNote}
@@ -402,5 +416,92 @@ export function PostPanel({
         )}
       </p>
     </section>
+  );
+}
+
+/**
+ * Rewrite: the text was written for the range the clip first had; Gemini writes it again
+ * for the current one (one call, about 10-20 s). Text you changed by hand is asked about
+ * first. The credit line and the posted marks stay.
+ */
+function RewriteRow({
+  jobId,
+  clip,
+  userEdited,
+  api,
+}: {
+  jobId: string;
+  clip: string;
+  userEdited: boolean;
+  api: PostDraftApi;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const run = async () => {
+    setAsking(false);
+    setBusy(true);
+    try {
+      const response = await fetch(
+        `/api/jobs/${jobId}/clips/${clip.replace(/\.mp4$/, "")}/rewrite`,
+        { method: "POST" },
+      );
+      const body = (await response.json().catch(() => ({}))) as {
+        post?: ClipPost | null;
+        error?: string;
+      };
+      if (!response.ok || !body.post)
+        throw new Error(body.error ?? `HTTP ${response.status}`);
+      api.replace(body.post);
+      toast.success("New text written", {
+        description: "Your credit line and posted marks stay.",
+      });
+      void jobsChanged(jobId);
+    } catch (error) {
+      toast.error("Couldn't rewrite the text", {
+        description: (error as Error).message,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="bg-muted/60 space-y-2 rounded-lg px-3 py-2.5">
+      <p className="text-muted-foreground text-xs leading-relaxed">
+        This text was written before the clip was edited.
+      </p>
+      {asking ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs">Replace the text you changed?</span>
+          <button
+            type="button"
+            onClick={() => void run()}
+            className="bg-foreground text-background press inline-flex h-8 items-center rounded-lg px-3 text-xs font-medium pointer-coarse:h-11"
+          >
+            Replace it
+          </button>
+          <button
+            type="button"
+            onClick={() => setAsking(false)}
+            className="hover:bg-accent press inline-flex h-8 items-center rounded-lg border px-3 text-xs font-medium pointer-coarse:h-11"
+          >
+            Keep mine
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => (userEdited ? setAsking(true) : void run())}
+          className="bg-background hover:bg-accent press inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium disabled:opacity-60 pointer-coarse:h-11"
+        >
+          {busy ? (
+            <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          ) : (
+            <Sparkles className="size-3.5" aria-hidden />
+          )}
+          {busy ? "Gemini is writing" : "Rewrite with Gemini"}
+        </button>
+      )}
+    </div>
   );
 }

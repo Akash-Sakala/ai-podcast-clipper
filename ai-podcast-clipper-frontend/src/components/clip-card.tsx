@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, Download, Play } from "lucide-react";
+import { Check, Copy, Download, Loader2, Play } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { memo, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -9,6 +9,8 @@ import type { ClipDetail } from "~/lib/job-types";
 import { cn } from "~/lib/utils";
 import {
   clipTitle,
+  DraftTag,
+  EditedTag,
   FallbackTag,
   isFallback,
   PeakBadge,
@@ -164,6 +166,8 @@ export const ClipCard = memo(function ClipCard({
   dimmed = false,
   outlined = false,
   arrived = false,
+  rendering = false,
+  draft = false,
 }: {
   jobId: string;
   clip: string;
@@ -184,6 +188,10 @@ export const ClipCard = memo(function ClipCard({
   outlined?: boolean;
   /** Saved during a run while the page was open: the player's frame lights up once. */
   arrived?: boolean;
+  /** The light editor is rendering this clip again: the card says so over its poster. */
+  rendering?: boolean;
+  /** The clip has light-editor changes not rendered yet. */
+  draft?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const base = `/api/media/${jobId}/${clip}`;
@@ -288,6 +296,15 @@ export const ClipCard = memo(function ClipCard({
             <Play className="ml-0.5 size-4" aria-hidden />
           </span>
         </button>
+        {rendering && (
+          <div
+            role="status"
+            className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-lg bg-black/65 text-white"
+          >
+            <Loader2 className="size-6 animate-spin" aria-hidden />
+            <span className="text-sm font-medium">Rendering again</span>
+          </div>
+        )}
         <ScoreBadge
           detail={detail}
           rank={rank}
@@ -306,6 +323,7 @@ export const ClipCard = memo(function ClipCard({
         </h3>
         <FallbackTag detail={detail} />
         <PeakBadge detail={detail} />
+        {draft ? <DraftTag /> : <EditedTag detail={detail} />}
         <PostedTag detail={detail} />
         <div className="mt-1 flex items-center justify-between gap-2">
           <span className="text-muted-foreground tabular text-xs">

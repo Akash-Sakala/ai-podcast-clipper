@@ -38,6 +38,8 @@ const RUN_MODE_LABEL = {
   new: "New",
   rerank: "Re-rank",
   render: "Render again",
+  edit: "Clip edit",
+  post: "Post text",
 } as const;
 
 export function RunsCard({

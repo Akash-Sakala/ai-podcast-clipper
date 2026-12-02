@@ -10,6 +10,14 @@ it directly from the terminal:
     python runner.py --job-dir "..\\data\\jobs\\<job id>" --rerank   (re-rank & re-render)
     python runner.py --job-dir "..\\data\\jobs\\<job id>" --cancel   (stop a running video, as the app's Cancel)
     python runner.py --job-dir "..\\data\\jobs\\<job id>" --render-again   (render the same moments again, no Gemini)
+    python runner.py --job-dir "..\\data\\jobs\\<job id>" --edit-clips @edit-spec.json
+                                                               (light editor: every edited clip, one Modal call)
+    python runner.py --job-dir "..\\data\\jobs\\<job id>" --edit-clip clip_2.mp4 --start 612.4 --end 688.9
+                                                               (light editor: that clip over a new range)
+    python runner.py --job-dir "..\\data\\jobs\\<job id>" --edit-clip clip_2.mp4 --undo-edit
+                                                               (that clip back to the range the run picked)
+    python runner.py --job-dir "..\\data\\jobs\\<job id>" --rewrite-post clip_2.mp4
+                                                               (new post text for that clip, from Gemini)
     python runner.py --job-dir "..\\data\\jobs\\<job id>" --keep-clips @choice.json
                                                                (after a re-rank: the clips to keep)
     python runner.py --thumbnails                              (covers and clip posters for older videos)
@@ -58,6 +66,7 @@ import settings  # loads ai-podcast-clipper-backend/.env
 from billing import live_rates, refresh_modal_bill
 from cancel import cancel_job
 from clipsets import apply_comparison, read_selection
+from editor import EditError, read_edit_specs, run_edit_clip, run_edit_clips, run_rewrite_post
 from jobstore import DEFAULT_DATA_DIR, Job, log
 from maintenance import backfill_replay, backfill_thumbnails, prune_videos
 from media import file_fingerprint
@@ -130,6 +139,22 @@ def main() -> int:
                         help="With --job-dir: render the last run's moments again (no transcription, no Gemini)")
     parser.add_argument("--rerank", action="store_true",
                         help="With --job-dir: re-rank & re-render a finished job from its saved transcript")
+    parser.add_argument("--edit-clips", metavar="JSON",
+                        help='With --job-dir: render edited clips again in one run, as JSON [{"clip": '
+                             '"clip_2.mp4", "start": 612.4, "end": 688.9, "snap": "sentence"|"word", '
+                             '"captions": true, "undo": true}, ...] or @<file> holding it (the app\'s '
+                             "edit-spec.json; deleted after reading) (editor.py)")
+    parser.add_argument("--edit-clip", metavar="CLIP",
+                        help="With --job-dir: render that clip (clip_N.mp4) again over --start/--end (seconds: "
+                             "where its first sentence starts and its last one ends), or with --undo-edit "
+                             "over the range the run picked (editor.py)")
+    parser.add_argument("--start", type=float, default=None, help="With --edit-clip: the new start (seconds)")
+    parser.add_argument("--end", type=float, default=None, help="With --edit-clip: the new end (seconds)")
+    parser.add_argument("--undo-edit", action="store_true",
+                        help="With --edit-clip: back to the clip's original range")
+    parser.add_argument("--rewrite-post", metavar="CLIP",
+                        help="With --job-dir: new post text (title, caption, hashtags) for that clip's current "
+                             "range, from Gemini (needs the write_post function: modal deploy main.py)")
     parser.add_argument("--keep-clips", metavar="JSON",
                         help='With --job-dir, after a re-rank: the clips to keep, as JSON '
                              '[{"set": "new"|"previous", "clip": "clip_0.mp4"}, ...] or @<file> holding it '
@@ -180,6 +205,32 @@ def main() -> int:
                        error=f"Could not read the clips to keep: {exc}")
             return 2
         return apply_comparison(pathlib.Path(args.job_dir).resolve(), keep)
+    if args.rewrite_post:
+        if not args.job_dir:
+            parser.error("--rewrite-post needs --job-dir")
+        return run_rewrite_post(pathlib.Path(args.job_dir).resolve(), args.rewrite_post)
+    if args.edit_clips is not None:
+        if not args.job_dir:
+            parser.error("--edit-clips needs --job-dir")
+        job_dir = pathlib.Path(args.job_dir).resolve()
+        try:
+            specs = read_edit_specs(args.edit_clips)
+        except EditError as exc:
+            log(str(exc))
+            job = Job(job_dir)
+            job.update(status="done" if job.data.get("clips") else "failed", progress=None, mode="edit",
+                       message=f"Couldn't edit the clips: {exc}",
+                       clipEdit={"clips": [], "status": "failed", "results": {}, "errors": {}})
+            return 2
+        return then_notify(job_dir, lambda job_dir: run_edit_clips(job_dir, specs, args.keep_remote,
+                                                                   args.keep_video))
+    if args.edit_clip:
+        if not args.job_dir:
+            parser.error("--edit-clip needs --job-dir")
+        if not args.undo_edit and (args.start is None or args.end is None):
+            parser.error("--edit-clip needs --start and --end, or --undo-edit")
+        return then_notify(pathlib.Path(args.job_dir).resolve(), lambda job_dir: run_edit_clip(
+            job_dir, args.edit_clip, args.start, args.end, args.undo_edit, args.keep_remote, args.keep_video))
     if args.render_again:
         if not args.job_dir:
             parser.error("--render-again needs --job-dir")

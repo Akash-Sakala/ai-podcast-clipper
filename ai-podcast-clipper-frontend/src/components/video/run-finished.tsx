@@ -12,11 +12,14 @@ export function RunFinished({
   clips,
   seconds,
   fresh = false,
+  text,
 }: {
   clips: number;
   seconds: number | null;
   /** The clips are a re-rank's new set, waiting next to the earlier ones. */
   fresh?: boolean;
+  /** Words in place of "5 clips ready" (the light editor: "Clip 3 rendered again", editedText). */
+  text?: string;
 }) {
   return (
     <m.div
@@ -31,7 +34,7 @@ export function RunFinished({
         <Check className="size-4" strokeWidth={2.5} aria-hidden />
       </span>
       <p className="text-sm">
-        <span className="font-medium">{readyText(clips, fresh)}</span>
+        <span className="font-medium">{text ?? readyText(clips, fresh)}</span>
         {seconds != null && (
           <span className="text-muted-foreground"> in {stepTime(seconds)}</span>
         )}

@@ -37,6 +37,8 @@ APP_NAME = _NAMES["app"]
 JOBS_VOLUME = _NAMES["volume"]
 PROGRESS_DICT = _NAMES["progress"]
 SECRET_NAME = _NAMES["secret"]
-# The two deployed functions the runner calls (main.py): phase 1 and phase 2.
+# The deployed functions the runner calls (main.py): phase 1, phase 2, and the light
+# editor's Rewrite (post text for a clip whose range changed).
 TRANSCRIBE_FUNCTION = "transcribe_and_rank"
 RENDER_FUNCTION = "render_clips"
+POST_FUNCTION = "write_post"

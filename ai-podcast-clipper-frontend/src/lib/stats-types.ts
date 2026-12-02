@@ -61,7 +61,7 @@ export type RunRow = {
   title: string;
   deleted: boolean;
   startedAt: string;
-  mode: "new" | "rerank" | "render";
+  mode: "new" | "rerank" | "render" | "edit" | "post";
   videoSeconds: number | null;
   status: "done" | "no-clips" | "failed";
   failedStage: string | null;

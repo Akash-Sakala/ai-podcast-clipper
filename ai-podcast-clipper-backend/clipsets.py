@@ -15,6 +15,7 @@ CLIP_NAME = re.compile(r"clip_(\d+)\.mp4")
 NEW_DIR = "clips_new"
 FINAL_DIR = "clips_final"
 BACKUP_DIR = "clips_previous"
+EDIT_DIR = "clips_edit"          # the light editor's new clip while it downloads (editor.py)
 NEW_MOMENTS = "moments.json.new"
 SETS = ("new", "previous")
 
@@ -78,6 +79,19 @@ def previous_set_time(job: Job) -> str | None:
         if isinstance(run, dict) and run.get("status") == "done" and run.get("finishedAt"):
             return run["finishedAt"]
     return job.data.get("createdAt")
+
+
+def carry_drafts(data: dict, names: dict[str, str]) -> dict:
+    """job.json fields for the light editor's unrendered edits (clipDrafts) once the clip set
+    changed: each draft moves to its clip's new name (names: old name -> new name) and the
+    drafts of clips that are gone are dropped. {} when the job has no drafts."""
+    drafts = data.get("clipDrafts")
+    if not isinstance(drafts, dict) or not drafts:
+        return {}
+    kept = {names[clip]: draft for clip, draft in drafts.items() if clip in names}
+    if len(kept) < len(drafts):
+        log(f"Dropped {len(drafts) - len(kept)} unrendered clip edit(s): those clips are gone")
+    return {"clipDrafts": kept or None}
 
 
 def has_live_clips(job: Job) -> bool:
@@ -221,9 +235,11 @@ def apply_comparison(job_dir: pathlib.Path, keep) -> int:
     except OSError as exc:
         log(f"Could not write moments.json: {exc}")
     kept = [i["detail"] for i in items]
+    # Drafts belong to the previous set's clips: each follows its clip to its new name.
+    renamed = {i["name"]: i["detail"]["name"] for i in items if i["set"] == "previous"}
     job.update(status="done", clips=[d["name"] for d in kept], clipDetails=kept, comparison=None,
                comparedAt=now_iso(), message=f"Kept {len(kept)} clip{'s' if len(kept) != 1 else ''}",
-               error=None, progress=None)
+               error=None, progress=None, **carry_drafts(job.data, renamed))
     shutil.rmtree(job.dir / NEW_DIR, ignore_errors=True)
     try:
         (job.dir / NEW_MOMENTS).unlink(missing_ok=True)

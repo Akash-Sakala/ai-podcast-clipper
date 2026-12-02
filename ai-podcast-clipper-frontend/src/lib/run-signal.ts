@@ -2,7 +2,12 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { shortStage } from "./format";
-import { isActive, type RerankOutcome, type StageJob } from "./job-types";
+import {
+  isActive,
+  type EditOutcome,
+  type RerankOutcome,
+  type StageJob,
+} from "./job-types";
 
 /** What a page knows about one job, reported to the run signal. */
 export type RunReport = StageJob & {
@@ -13,6 +18,8 @@ export type RunReport = StageJob & {
   choosing?: boolean;
   newClipCount?: number;
   rerankOutcome?: RerankOutcome;
+  /** The last run was the light editor's (JobSummary.edit). */
+  edit?: EditOutcome | null;
 };
 
 /** A run this tab saw finish. */
@@ -25,6 +32,8 @@ export type FinishedRun = {
   fresh: boolean;
   /** A re-rank that made no new set (the previous clips stay). */
   rerankOutcome: RerankOutcome;
+  /** The light editor rendered one clip again (ok: the new clip is in place). */
+  edit: EditOutcome | null;
   at: number;
 };
 
@@ -85,6 +94,7 @@ function report(jobs: RunReport[]) {
             : job.clipCount,
         fresh: !!job.choosing,
         rerankOutcome: outcome,
+        edit: job.edit ?? null,
         at: Date.now(),
       };
     }

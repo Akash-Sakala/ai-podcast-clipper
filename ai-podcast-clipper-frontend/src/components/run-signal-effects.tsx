@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { displayTitle, plural } from "~/lib/format";
+import { editHeading } from "~/lib/job-types";
 import {
   onRunFinished,
   useRunSignal,
@@ -21,16 +22,25 @@ function titleText(
   if (active.length === 1) return active[0]!.stage;
   if (active.length > 1) return `${plural(active.length, "video")} processing`;
   if (finished && now - finished.at < FINISHED_FOR_MS)
-    return finished.status === "failed"
-      ? "Failed"
-      : finished.clipCount > 0
-        ? "Clips ready"
-        : "No clips";
+    return finished.edit
+      ? finished.edit.ok === 0
+        ? finished.edit.clips.length > 1
+          ? "Clips unchanged"
+          : "Clip unchanged"
+        : finished.edit.ok > 1
+          ? "Clips ready"
+          : "Clip ready"
+      : finished.status === "failed"
+        ? "Failed"
+        : finished.clipCount > 0
+          ? "Clips ready"
+          : "No clips";
   return null;
 }
 
 /** The notification's heading, in the same words as the toasts. */
 function finishedHeading(run: FinishedRun) {
+  if (run.edit) return editHeading(run.edit);
   if (run.rerankOutcome === "failed") return "A re-rank failed";
   if (run.rerankOutcome === "no-clips")
     return "No new clips came out of a re-rank";

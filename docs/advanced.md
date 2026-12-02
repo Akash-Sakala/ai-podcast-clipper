@@ -11,6 +11,7 @@ Everything beyond setup and everyday use. Backend commands run from `ai-podcast-
 - [Where the video goes](#where-the-video-goes)
 - [Most replayed and SponsorBlock](#most-replayed-and-sponsorblock)
 - [Re-rank](#re-rank)
+- [Light editor](#light-editor)
 - [End-credit card](#end-credit-card)
 - [Post text](#post-text)
 - [Preview ranking locally](#preview-ranking-locally)
@@ -32,18 +33,20 @@ Each video is a job folder in `%LOCALAPPDATA%\ai-podcast-clipper\data\jobs\<job 
 
 | File | Contents |
 |---|---|
-| `job.json` | Status, progress, clip details, the Gemini `ranking` report, `runs` (the history of every run), `replay`, and run state such as `pendingSave` and `modalCallId` (see [job.json fields](#jobjson-fields)) |
+| `job.json` | Status, progress, clip details, the Gemini `ranking` report, `runs` (the history of every run), `replay`, the light editor's `clipDrafts`, `transcriptEdits`, `clipEdit` and `postRewrite`, and run state such as `pendingSave` and `modalCallId` (see [job.json fields](#jobjson-fields)) |
 | `input.mp4` | An uploaded video, only until its run finishes (kept after a failed run, for **Try again**); a successful run moves it to the kept videos. YouTube videos download to a temp folder instead (see [Where the video goes](#where-the-video-goes)) |
 | `thumbnail.jpg` | Cover in the video list: YouTube's own thumbnail, or a frame from an uploaded video |
-| `transcript.json` | Word-level Parakeet transcript, saved as soon as phase 1 has transcribed (reused by Re-rank and **Try again**) |
-| `moments.json` | Every candidate moment with its scores and reason |
+| `transcript.json` | Word-level Parakeet transcript, saved as soon as phase 1 has transcribed (reused by Re-rank and **Try again**); the light editor's caption fixes change words in it |
+| `moments.json` | Every candidate moment with its scores and reason (an edited clip's moment also has `original`, the range the run picked) |
 | `clips/clip_0.mp4` … | Finished clips, `clip_0` = best |
 | `clips/clip_0.jpg` … | Poster still for each clip, shown before the clip loads |
 | `clips_new/`, `moments.json.new` | After a re-rank, until you choose: the new clips and their moments (see [Re-rank](#re-rank)) |
 | `clips_final/`, `clips_previous/` | Only while chosen clips are kept: the final set being staged, and the old clips while they are swapped file by file |
+| `clips_edit/` | Only while the light editor saves its new clips, before each replaces its old one |
+| `edit-spec.json` | Only from the light editor's **Render** until the runner reads it: the clips to render |
 | `runner.log` | Everything the runner printed; check this first when a job fails |
 
-The stats page has its own file, `data/stats/runs.jsonl`: one line per run, kept when a video's job folder is deleted (see [Stats page](#stats-page)).
+The stats page has its own file, `data/stats/runs.jsonl`: one line per run, kept when a video's job folder is deleted (see [Stats page](#stats-page)). Beside it, `data/stats/edits.jsonl` logs every rendered light-editor edit (see [Light editor](#light-editor)).
 
 On Modal, each job has a folder in the `ai-podcast-clipper-jobs` volume, removed when the run ends:
 
@@ -119,12 +122,12 @@ Use a key from a project with billing on (AI Studio's paid tier). The free tier 
 
 `modal deploy main.py` bakes the code into the Modal image and reads the deploy-time settings. Run it again after changing:
 
-- `main.py`, `requirements.txt` or `tools/download_parakeet.py`;
+- `main.py`, `requirements.txt` or `tools/download_parakeet.py` (the light editor's **Rewrite** needs the `write_post` function, added on 2026-12-01: deploy once after that update);
 - any module `main.py` bundles (its `add_local_python_source` list): `moments.py`, `replay.py`, `settings.py`, `audio_utils.py`, `parakeet_transcriber.py`, `render.py`, `costs.py`, `clipper_names.py`, `segments.py`;
 - the folders `asd/` and `prompts/` (editing a ranking prompt included);
 - a **deploy** setting in `.env` (see [Settings](#settings)).
 
-No redeploy is needed for the laptop-side modules (`runner.py`, `pipeline.py`, `phases.py`, `cloud.py`, `cutter.py`, `transfer.py`, `youtube.py`, `downloader.py`, `jobstore.py`, `media.py`, `billing.py`, `maintenance.py`, `run_history.py`, `fx.py`, `gemini_costs.py`, `videostore.py`, `clipsets.py`), for the developer tools in `tools/` (except `tools/download_parakeet.py`, which runs inside the image build), for the frontend, or for the **runner** settings. `modal deploy` and `modal run` stop with a message when the S3FD weights are missing (`python tools/download_weights.py` fetches them); `CLIPPER_SKIP_WEIGHT_CHECK=1` skips that check.
+No redeploy is needed for the laptop-side modules (`runner.py`, `pipeline.py`, `phases.py`, `cloud.py`, `cutter.py`, `transfer.py`, `youtube.py`, `downloader.py`, `jobstore.py`, `media.py`, `billing.py`, `maintenance.py`, `run_history.py`, `fx.py`, `gemini_costs.py`, `videostore.py`, `clipsets.py`, `editor.py`), for the developer tools in `tools/` (except `tools/download_parakeet.py`, which runs inside the image build), for the frontend, or for the **runner** settings. `modal deploy` and `modal run` stop with a message when the S3FD weights are missing (`python tools/download_weights.py` fetches them); `CLIPPER_SKIP_WEIGHT_CHECK=1` skips that check.
 
 ## Command line
 
@@ -135,6 +138,11 @@ python runner.py --video "C:\path\to\podcast.mp4"
 python runner.py --youtube "https://www.youtube.com/watch?v=..." --max-clips 3
 python runner.py --job-dir "..\data\jobs\<job id>" --rerank
 python runner.py --job-dir "..\data\jobs\<job id>" --keep-clips '[{"set":"new","clip":"clip_0.mp4"}]'   # what the comparison's Keep button runs
+python runner.py --job-dir "..\data\jobs\<job id>" --edit-clips @edit-spec.json   # light editor: every edited clip in one run (what Render runs)
+python runner.py --job-dir "..\data\jobs\<job id>" --edit-clips '[{"clip":"clip_2.mp4","start":612.4,"end":688.9,"snap":"word"},{"clip":"clip_4.mp4","captions":true}]'
+python runner.py --job-dir "..\data\jobs\<job id>" --edit-clip clip_2.mp4 --start 612.4 --end 688.9   # light editor: render clip 3 over a new range
+python runner.py --job-dir "..\data\jobs\<job id>" --edit-clip clip_2.mp4 --undo-edit   # clip 3 back to the range the run picked
+python runner.py --job-dir "..\data\jobs\<job id>" --rewrite-post clip_2.mp4   # new post text for clip 3 (Gemini, needs the deploy above)
 python runner.py --thumbnails          # covers and clip posters for videos made before they existed
 python runner.py --backfill-replay     # Most replayed graph + SponsorBlock for older YouTube videos (once; --force re-reads)
 python runner.py --modal-bill          # read this month's Modal bill into data/stats (the stats page also does this)
@@ -183,6 +191,28 @@ While it runs, the page looks like a first run's: the same step rail (without Se
 When the re-rank is done, the clips page shows **Choose the clips to keep**: the new clips above the previous ones, each with a Keep checkbox. All new clips start ticked and no previous one; a badge marks the same moment in both sets (time ranges overlapping by at least half of the shorter clip). **Keep the new set** and **Keep the previous set** set the ticks; **Keep N clips** keeps the ticked clips, ranked together by score, and deletes the rest (`clipsets.apply_comparison`, run as `runner.py --keep-clips`). If that fails the previous clips and the choice stay as they were. Starting another re-rank or run discards a choice you never made. A video with no previous clips takes the new ones directly. Use it after a Gemini outage left fallback clips, or after editing `prompts/viral_moments.md` (deploy first: the prompts are part of the image).
 
 **Render again** (on a finished video whose clips all failed to render) runs `runner.py --job-dir <job> --render-again`: the moments in `moments.json` are rendered once more from the kept video (downloaded again if it is gone), with the saved transcript for the captions. No transcription and no Gemini call, so it costs only the render. Its runs show as "Render again" on the stats page.
+
+## Light editor
+
+Open a clip in the viewer and choose **Edit** (next to **Details**). The stage then plays the video the clip was cut from (16:9, uncropped, no captions; the kept video or the job folder's `input.mp4`, served with Range support by `/api/media/<id>/source`), paused at the clip's start, with a timeline under it and the clip's sentences beside it.
+
+- **Timeline:** the clip plus 30 s either side (it grows when a handle is dragged within 2 s of its edge, and with the list's **Show earlier** and **Show later**). The clip is amber with a handle at each end; once edited, the range the run picked (or the rendered range, while a draft differs) is a thin outline. Click or drag on the bar to seek; hover shows the time.
+- **Handles** follow the pointer and snap on release: the start to the nearest sentence start, the end to the nearest sentence end. With **Alt** held, or the **Words** switch on (for touch), they snap to single words. The clip stays 30 s to 2:05 (the ranking's `CLIP_MIN_SECONDS` to `CLIP_MAX_SECONDS`, plus `CLIP_GRACE_SECONDS`); the length shows above a dragged handle and turns red at the limit. Tab focuses a handle; arrow keys move it one sentence (one word with Alt or Words).
+- **Playback is free:** it runs through the clip's ends into the context. The readout says where you are in the video and in the clip ("clip 0:27 of 1:12", "3 s after the clip"). **Hear start** plays from 2 s before the start; **Hear end** from 5 s before the end to 3 s past it, with a marker at the cut.
+- **Keys** (Edit tab, not while typing): Space play/pause, Left/Right 5 s (Shift: 1 s), **I** and **O** set the start and end at the playhead (snapped), **S** and **E** Hear start and Hear end; Up/Down still move between clips, Escape closes.
+- **Sentence list:** the clip's sentences with an amber bar, three before and after (a long clip folds its middle). The one under the playhead is marked and kept in view while it plays (unless you scrolled the list in the last 3 s). Clicking a sentence seeks there and moves the clip: outside the clip it extends to it, inside the nearer end moves to it.
+- **Sentences** are the transcript grouped the way the ranking cuts it: `lib/sentences.ts` mirrors `moments.build_lines` (a line ends on a sentence end, a pause over 0.8 s, 30 words or 15 s) and joins lines from one sentence start to the next. The runner matches a sentence-snapped range to its own lines again and pads it like every cut (`moments._pad`); a word-snapped range is padded by 0.12 s before and 0.25 s after, each at most half the gap to the next word (`editor.word_range`).
+- **Captions:** the switch above the list shows the clip's words. Click one, type the fix (1-40 characters, spaces allowed), Enter saves, Escape cancels. The fix goes into `transcript.json` itself (only the word, never its timing; `PATCH /api/jobs/<id>/transcript`), so other clips and later re-ranks use it too, and job.json `transcriptEdits` keeps each change. A fixed word has a dotted underline; hovering it shows the word it replaced and **Restore**. Every clip whose range covers the word is marked to render again.
+- **Drafts:** a change is saved half a second after you make it, as job.json `clipDrafts`, and survives closing the app. The panel says "Draft · not rendered yet"; **Reset** puts the range back (a caption mark stays: the fixed word still needs a render). The card shows "Edited · not rendered", and the clips page shows a bar: "2 clips edited, not rendered yet", **Render 2 clips** and **Discard all** (asks first; caption fixes stay in the transcript). Drafts can't be made while the video runs or a re-rank's new set waits; drafts of clips that are gone after a new run, Render again or a kept comparison are dropped (a kept clip's draft follows it to its new name).
+- **Render:** **Render this clip**, or **Render N clips** for every draft, runs `runner.py --edit-clips @edit-spec.json` (`editor.py`; the app writes the file into the job folder, the runner deletes it after reading). Each spec is planned first; one that breaks the rules is reported and skipped. The rest go to Modal in one `render_clips` call, one A10 per clip in parallel, from footage cut out of the kept video (downloaded again when a YouTube video is no longer kept); nothing is transcribed and Gemini is not asked. Each new clip replaces its old one once saved (into `clips_edit/` first), and its draft goes. The step rail shows Download (when needed), Send clips, Render, Save, and each rendering clip's card says "Rendering again"; the other clips stay usable. Cancel keeps the old clips and the drafts.
+- **Results:** "Clip 3 rendered again" or "3 clips rendered again". When some fail: "2 of 3 clips rendered again; clip 4 is unchanged" (an error toast and a notice); a failed clip keeps its old file and its draft, so it can be rendered again. Windows notifications say "Clip 3 is ready again", "3 clips are ready again", "2 of 3 clips are ready again" or "Couldn't render clip 3 again".
+- The clip keeps its rank, score, title and post text. `moments.json` and job.json `clipDetails` get the new `start` and `end`, plus `original`: the range the run picked. The card and the viewer show **Edited**.
+- **Undo edit** (an edited clip with no draft) renders the clip again over `original` and removes the mark. An edit back to exactly the original range does the same.
+- **Rewrite with Gemini** appears under **Post** on an edited clip: one Gemini call on Modal (`write_post`, the same prompt as after ranking) writes the title, caption and hashtags again for the clip's current range; it takes about 10-20 s. The credit line and the posted marks stay; text you changed by hand is asked about first. It needs the deploy noted under [When to redeploy](#when-to-redeploy).
+- **Without the video on the laptop** the stage shows the clip with a note; you can still edit by sentence, and rendering downloads a YouTube video again first. An uploaded MP4 must be added again with Re-rank before its clips can be edited.
+- **Stats:** each render run is a run of its own ("Clip edit", Modal's cost of its clips); a Rewrite is a ledger line ("Post text", the Gemini call and a few CPU seconds) but not one of the video's `runs`. Neither changes the video's Most replayed numbers.
+- **Edit log:** every rendered edit adds a line to `data/stats/edits.jsonl` (`jobId`, `clip`, `from` and `to` ranges, `edge` moved, `sentencesAdded`, `snap`, `captions`, `undo`, `at`), for tuning the automatic cuts later. Nothing reads it yet.
+- No redeploy is needed for the editor itself: `render_clips` reads each clip's words from the `transcript.json` the runner uploads, so caption fixes reach the render as they are.
 
 ## End-credit card
 
@@ -270,7 +300,7 @@ Only phase 2 falls back (the whole video is uploaded after ranking, and clips re
 
 ### job.json fields
 
-Besides status, progress and clip details (each with `complete` and `issue` from the judge, `post` for its post text and posted marks, and `from` after a comparison): `videoTransfer` (`audio-first`, `laptop-download` or `upload`), `engine` (Parakeet's audio length and speed, GPU), `timings`, `cost`, `runs`, `reranks`, `failedStage`, and run state: `modalCallId` (the running Modal call, so a killed runner's call can be cancelled), `modalChildCallIds` (the clip renders of that call, cancelled with it), `pendingSave` (rendered clips still on Modal), `keepRemote`, `youtubeTrouble` (yt-dlp couldn't fully read YouTube's player for this video's download: its warning, whether the download failed, the height and formats it got, the yt-dlp version). A run adds optional `clipTimings` (per clip: seconds, container start-up, render steps, encoder), `coldStarts` (per container that started: stage, start-up seconds, GPU) and `resumedFrom` (clips of an earlier attempt were downloaded instead of rendered). New `timings` keys of a two-phase run: `audio` (getting and uploading the audio), `download` (the video, in parallel with phase 1), `downloadWait` (how long the run then waited for it), `cut`, `clipUpload`; only `downloadWait` of the download adds to the total. `clipSave` (megabytes, seconds, Mbps and clips at once of the clip download), `keptVideo`, `liveClips` / `liveClipsSet` (clips saved so far, during a run), `plannedClips` (every clip the run will make, published as soon as the ranking is known, so the clips page shows a titled place per clip; cleared when the run ends) and `comparison` (a re-rank's new set waiting for a choice) are also stored. The ledger line of a run carries the same run fields.
+Besides status, progress and clip details (each with `complete` and `issue` from the judge, `post` for its post text and posted marks, and `from` after a comparison): `videoTransfer` (`audio-first`, `laptop-download` or `upload`), `engine` (Parakeet's audio length and speed, GPU), `timings`, `cost`, `runs`, `reranks`, `failedStage`, and run state: `modalCallId` (the running Modal call, so a killed runner's call can be cancelled), `modalChildCallIds` (the clip renders of that call, cancelled with it), `pendingSave` (rendered clips still on Modal), `keepRemote`, `youtubeTrouble` (yt-dlp couldn't fully read YouTube's player for this video's download: its warning, whether the download failed, the height and formats it got, the yt-dlp version). A run adds optional `clipTimings` (per clip: seconds, container start-up, render steps, encoder), `coldStarts` (per container that started: stage, start-up seconds, GPU) and `resumedFrom` (clips of an earlier attempt were downloaded instead of rendered). New `timings` keys of a two-phase run: `audio` (getting and uploading the audio), `download` (the video, in parallel with phase 1), `downloadWait` (how long the run then waited for it), `cut`, `clipUpload`; only `downloadWait` of the download adds to the total. `clipSave` (megabytes, seconds, Mbps and clips at once of the clip download), `keptVideo`, `liveClips` / `liveClipsSet` (clips saved so far, during a run), `plannedClips` (every clip the run will make, published as soon as the ranking is known, so the clips page shows a titled place per clip; cleared when the run ends) and `comparison` (a re-rank's new set waiting for a choice) are also stored. The light editor adds `mode: "edit"` for its runs; `clipDrafts` (per clip name, a change not rendered yet: `start` and `end` unpadded, `snap` `sentence` or `word`, `captions` when a caption word in it was fixed, `at`; absent or null when none); `transcriptEdits` (caption word fixes, newest last: `index` in transcript.json, `from`, `to`, `restore` when a fix was undone, `at`); `clipEdit` (the last render run: the `clips` it renders, `status` queued, running, done, partial or failed, `results` and `errors` per clip, a refused clip in `errors` only, `undo`, `stage` when it failed, `at`; runs before 2026-12-02 wrote one `clip` and `error`); `postRewrite` (`clip`, `status`, `error`); and `original` on an edited clip's details. The ledger line of a run carries the same run fields.
 
 ## Stats page
 

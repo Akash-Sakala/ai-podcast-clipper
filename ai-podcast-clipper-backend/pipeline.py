@@ -18,6 +18,7 @@ from clipper_names import JOBS_VOLUME
 from clipsets import (  # noqa: F401 - swap_in_new_clips and apply_comparison are used through pipeline
     NEW_DIR,
     apply_comparison,
+    carry_drafts,
     discard_comparison,
     has_live_clips,
     previous_set_time,
@@ -354,10 +355,14 @@ def run_rerank(job_dir: pathlib.Path, max_clips: int, keep_remote: bool, keep_vi
         if compare:   # the live set stays; the app shows both sets until the owner chooses
             message = (f"Re-ranked: {len(clips)} new clip{'s' if len(clips) != 1 else ''} ready, "
                        "choose the clips to keep")
+            # Unrendered edits (light editor) are dropped: the clips are about to be renumbered.
             set_fields = {"comparison": {"createdAt": now_iso(), "new": {"clips": clips, "details": details},
-                                         "previous": {"at": previous_set_time(job)}}}
+                                         "previous": {"at": previous_set_time(job)}},
+                          **carry_drafts(job.data, {})}
         else:
-            set_fields = {"clips": clips, "clipDetails": details, "clipErrors": errors}
+            set_fields = {"clips": clips, "clipDetails": details, "clipErrors": errors,
+                          **carry_drafts(job.data, {c: c for c in clips} if result.get("moments") is not None
+                                         else {c: c for c in job.data.get("clips") or []})}
         job.update(status="done", message=message, timings=timings, ranking=ranking,
                    reranks=int(job.data.get("reranks") or 0) + 1, rerankedAt=now_iso(), progress=None, cost=cost,
                    runs=runs, pendingSave=None, liveClips=None, liveClipsSet=None, plannedClips=None,
@@ -402,9 +407,10 @@ def finish_full_run(job: Job, result: dict, clips: list[str], timings: dict, job
     extra = run_diagnostics(result)
     runs = record_run(job, mode="full", status="done" if clips else "no-clips", started=job_start,
                       timings=timings, cost=cost, clips=clips, details=details, ranking=ranking, extra=extra)
+    # New moments: an unrendered edit (light editor) of an earlier clip_N no longer fits.
     job.update(status="done", message=message, clips=clips, clipErrors=errors, timings=timings,
                ranking=ranking, progress=None, clipDetails=details, cost=cost, runs=runs, pendingSave=None,
-               liveClips=None, liveClipsSet=None, plannedClips=None, **extra)
+               liveClips=None, liveClipsSet=None, plannedClips=None, **carry_drafts(job.data, {}), **extra)
     log(f"{message}. Timings: {timings}")
     settle_video(job, keep_video)
     refresh_modal_bill(job.dir.parent.parent)   # for the stats page; best effort
@@ -456,9 +462,10 @@ def run_render_again(job_dir: pathlib.Path, keep_remote: bool, keep_video: bool 
         message = ranking_message(clips, errors, {})
         runs = record_run(job, mode="render", status="done" if clips else "no-clips", started=job_start,
                           timings=timings, cost=cost, clips=clips, details=details, extra=extra)
+        # The same moments, so an unrendered edit still fits its clip (if that clip was made).
         job.update(status="done", message=message, clips=clips, clipErrors=errors, clipDetails=details,
                    timings=timings, progress=None, cost=cost, runs=runs, pendingSave=None, liveClips=None,
-                   liveClipsSet=None, plannedClips=None, **extra)
+                   liveClipsSet=None, plannedClips=None, **carry_drafts(job.data, {c: c for c in clips}), **extra)
         log(f"Rendered again: {message}. Timings: {timings}")
         settle_video(job, keep_video)
         refresh_modal_bill(job.dir.parent.parent)
