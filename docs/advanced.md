@@ -380,14 +380,15 @@ Put the winner in `CLIPPER_GPU`, then `modal deploy main.py`.
 
 ## Launcher and app window
 
-`scripts\clipper.ps1` is what the **Podcast Clipper** shortcut runs: if the app already answers on http://127.0.0.1:3000 it only opens a window; otherwise it builds the frontend when its code changed since the last build (or when the running build is older than the code, after a pull or merge: it stops it first), starts `next start` in the background without a console window (output in `%LOCALAPPDATA%\ai-podcast-clipper\app.log`) and opens Chrome's or Edge's app mode (no tabs or address bar). Closing the window leaves the server running, so the next open is instant; a video being processed carries on either way.
+`scripts\clipper.ps1` is what the **Podcast Clipper** shortcut runs: if the app already answers on http://127.0.0.1:3000 it only opens a window; otherwise it builds the frontend when its code changed since the last build (or when the running build is older than the code, after a pull or merge: it stops it first; a server started before the build on disk, after an `npm run build` by hand, is restarted on it), starts `next start` (`npm run serve`) in the background without a console window (output in `%LOCALAPPDATA%\ai-podcast-clipper\app.log`) and opens Chrome's or Edge's app mode (no tabs or address bar). Closing the window leaves the server running, so the next open is instant; a video being processed carries on either way.
 
 | Command | What it does |
 |---|---|
 | `scripts\clipper.ps1` | Start if needed, then open the window |
 | `scripts\clipper.ps1 -NoOpen` | Start the server only (the sign-in shortcut uses this) |
+| `scripts\clipper.ps1 -Restart -NoOpen` (`npm run start`) | Stop the server if it runs, build if the code changed, start it again; never "address already in use" |
 | `scripts\clipper.ps1 -Rebuild` | Build again even if nothing changed |
-| `scripts\clipper.ps1 -Stop` | Stop the server (a running video carries on) |
+| `scripts\clipper.ps1 -Stop` (`npm run stop`) | Stop the server (a running video carries on) |
 | `scripts\install-shortcut.ps1 [-StartAtSignIn]` | Add the desktop and Start-menu shortcuts (and start the server at sign-in) |
 | `scripts\install-shortcut.ps1 -Remove` | Remove the shortcuts it made |
 

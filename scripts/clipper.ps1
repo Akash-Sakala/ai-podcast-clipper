@@ -8,11 +8,16 @@
     background (no console window; output in %LOCALAPPDATA%\ai-podcast-clipper\app.log), then
     opens a window.
   - Running an older build (after you pulled or merged new code): stops it, builds, starts it.
+  - Running, but started before the last build (`npm run build` by hand while it ran): restarts
+    it on that build.
   The window is Chrome's or Edge's app mode (no tabs or address bar). Closing it leaves the
   server running, so the next open is instant; a video being processed carries on either way.
 
 .PARAMETER NoOpen
   Start the server only, without a window (the sign-in shortcut uses this).
+.PARAMETER Restart
+  Stop the server if it runs, build if the code changed, start it again (`npm run start` runs
+  this with -NoOpen).
 .PARAMETER Stop
   Stop the server. A video being processed carries on.
 .PARAMETER Rebuild
@@ -21,7 +26,7 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\clipper.ps1
 #>
-param([switch]$NoOpen, [switch]$Stop, [switch]$Rebuild)
+param([switch]$NoOpen, [switch]$Restart, [switch]$Stop, [switch]$Rebuild)
 
 $ErrorActionPreference = 'Stop'
 $Port = 3000
@@ -60,8 +65,11 @@ function Stop-App {
             Write-Host "Port $Port is used by $($process.ProcessName) (pid $($process.Id)), not this app: left alone."
         }
     }
-    if (-not $stopped) { Write-Host 'The app was not running.' }
-    for ($i = 0; $i -lt 20 -and (Test-AppUp); $i++) { Start-Sleep -Milliseconds 250 }
+    if (-not $stopped) {
+        Write-Host 'The app was not running.'
+        return
+    }
+    for ($i = 0; $i -lt 20 -and ((Test-AppUp) -or (Get-ServerProcess)); $i++) { Start-Sleep -Milliseconds 250 }
 }
 
 function Test-BuildNeeded {
@@ -78,6 +86,17 @@ function Test-BuildNeeded {
     return $false
 }
 
+# The server started before the build on disk (it was built again while it ran): it serves a
+# mix of the old and new app until it restarts.
+function Test-ServerStale {
+    if (-not (Test-Path $BuildId)) { return $false }
+    $built = (Get-Item $BuildId).LastWriteTime
+    foreach ($process in Get-ServerProcess) {
+        if ($process.ProcessName -eq 'node' -and $process.StartTime -lt $built) { return $true }
+    }
+    return $false
+}
+
 function Invoke-Npm([string[]]$NpmArgs) {
     Push-Location $Frontend
     try {
@@ -89,6 +108,8 @@ function Invoke-Npm([string[]]$NpmArgs) {
 }
 
 function Start-App {
+    $busy = Get-ServerProcess | Select-Object -First 1
+    if ($busy) { throw "port $Port is in use by $($busy.ProcessName) (pid $($busy.Id))" }
     New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
     if (-not (Test-Path (Join-Path $Frontend 'node_modules'))) {
         Write-Host 'Installing the app''s packages (first start only)...'
@@ -100,14 +121,16 @@ function Start-App {
     }
     Write-Host 'Starting Podcast Clipper...'
     Add-Content -Path $Log -Value "`r`n=== $(Get-Date -Format s) start ==="
-    # cmd /c so the output can be appended to the log; Hidden: no console window.
-    Start-Process -FilePath $env:ComSpec -ArgumentList "/c npm.cmd run start >> `"$Log`" 2>&1" `
+    # cmd /c so the output can be appended to the log; Hidden: no console window. `serve` is
+    # the bare `next start` (`start` runs this script).
+    Start-Process -FilePath $env:ComSpec -ArgumentList "/c npm.cmd run serve >> `"$Log`" 2>&1" `
         -WorkingDirectory $Frontend -WindowStyle Hidden
     $deadline = (Get-Date).AddSeconds(90)
     while (-not (Test-AppUp)) {
         if ((Get-Date) -gt $deadline) { throw "The app did not start within 90 s. See $Log" }
         Start-Sleep -Milliseconds 500
     }
+    Write-Host "Running on $Url (log: $Log)."
 }
 
 function Open-App {
@@ -131,11 +154,18 @@ try {
         Stop-App
         return
     }
-    if (Test-AppUp) {
+    if ($Restart) {
+        Stop-App
+        Start-App
+    } elseif (Test-AppUp) {
         # A production server from an older build: replace it. (No BUILD_ID means `npm run dev`
         # is serving: leave it alone.)
         if ((Test-Path $BuildId) -and (Test-BuildNeeded)) {
             Write-Host 'The code changed since this build: restarting with a new build.'
+            Stop-App
+            Start-App
+        } elseif (Test-ServerStale) {
+            Write-Host 'The app was built again since it started: restarting it on the new build.'
             Stop-App
             Start-App
         }
@@ -145,7 +175,12 @@ try {
     if (-not $NoOpen) { Open-App }
 } catch {
     Write-Host "Podcast Clipper could not start: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host 'Press Enter to close.'
-    [void](Read-Host)
+    # From a shortcut (Explorer starts it) the console closes when the script ends: keep the
+    # error on screen until Enter. In a terminal it stays anyway.
+    $parent = (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId
+    if ((Get-Process -Id $parent -ErrorAction SilentlyContinue).ProcessName -eq 'explorer') {
+        Write-Host 'Press Enter to close.'
+        [void](Read-Host)
+    }
     exit 1
 }

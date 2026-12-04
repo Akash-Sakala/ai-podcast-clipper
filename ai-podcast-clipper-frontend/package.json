@@ -11,8 +11,9 @@
     "format:write": "prettier --write \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "preview": "next build && next start -H 127.0.0.1",
-    "start": "next start -H 127.0.0.1",
+    "serve": "next start -H 127.0.0.1",
+    "start": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/clipper.ps1 -Restart -NoOpen",
+    "stop": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/clipper.ps1 -Stop",
     "typecheck": "tsc --noEmit"
   },
   "engines": {
