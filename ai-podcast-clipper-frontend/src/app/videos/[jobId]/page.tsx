@@ -39,6 +39,7 @@ export default async function VideoRoute({ params }: Params) {
           servedAt={servedAt}
           currency={settings.currency}
           rate={rate?.rate ?? null}
+          clipEditor={settings.clipEditor}
         />
       </main>
       <Toaster />

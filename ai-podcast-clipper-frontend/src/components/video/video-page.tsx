@@ -139,12 +139,15 @@ export function VideoPage({
   servedAt,
   currency = "usd",
   rate = null,
+  clipEditor = false,
 }: {
   initialJob: Job;
   /** Server time the job was read at (see lib/job-sync.ts). */
   servedAt: number;
   currency?: Currency;
   rate?: number | null;
+  /** Settings > Clip editor: the viewer's Edit tab. */
+  clipEditor?: boolean;
 }) {
   // The tab's live copy of this job (lib/job-sync.ts): read again when the page opens
   // (also with Back), every 3 s while it runs, and as soon as its row in the list
@@ -348,6 +351,7 @@ export function VideoPage({
       replayWeight={job.ranking?.replay?.weight}
       post={viewerPost}
       edit={viewerEdit}
+      editTab={clipEditor}
     >
       <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         <Link

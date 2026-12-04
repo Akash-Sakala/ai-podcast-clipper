@@ -6,6 +6,8 @@ import {
   Download,
   Info,
   Loader2,
+  Maximize,
+  Minimize,
   Pause,
   Play,
   Volume2,
@@ -115,14 +117,17 @@ export function ClipViewerProvider({
   replayWeight,
   post,
   edit,
+  editTab = false,
   children,
 }: {
   jobId: string;
   lists: Record<ViewerList, ViewerClip[]>;
   replayWeight?: number;
   post?: ViewerPost;
-  /** The light editor, for the clips on the page ("main"); absent: no Edit tab. */
+  /** The light editor, for the clips on the page ("main"); absent: no editing at all. */
   edit?: ViewerEdit;
+  /** Settings > Clip editor: the Edit tab beside Details (off: Rewrite still shows). */
+  editTab?: boolean;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState<Open | null>(null);
@@ -213,6 +218,7 @@ export function ClipViewerProvider({
                 credit={post?.credit ?? ""}
                 editable={post?.editable.includes(open.list) ?? false}
                 edit={open.list === "main" ? (edit ?? null) : null}
+                editTab={editTab}
                 tab={tab}
                 onTab={setTab}
                 onGo={(i) => {
@@ -245,8 +251,10 @@ function isTyping(target: EventTarget | null) {
 /**
  * One clip at full height, with its score, post text and actions beside it (below it
  * on a phone, in a sheet you open). Up and Down (or J and K, or a vertical swipe on a
- * phone) move through the set; Space plays and pauses, M mutes, Escape closes (none of
- * them while typing in a text field, except Escape). Focus stays inside until it
+ * phone) move through the set; Space plays and pauses, M mutes, F (or a double-click)
+ * shows the clip alone full screen (Details tab only), Escape leaves full screen, then
+ * closes (none of them
+ * while typing in a text field, except Escape). Focus stays inside until it
  * closes, then goes back to the card.
  */
 function ClipViewer({
@@ -260,6 +268,7 @@ function ClipViewer({
   credit,
   editable,
   edit,
+  editTab,
   tab: chosenTab,
   onTab,
   onGo,
@@ -276,6 +285,8 @@ function ClipViewer({
   editable: boolean;
   /** The light editor for this clip's set, or null (a re-rank's new set has none). */
   edit: ViewerEdit | null;
+  /** Whether the Edit tab shows (Settings > Clip editor). */
+  editTab: boolean;
   tab: Tab;
   onTab: (tab: Tab) => void;
   onGo: (index: number) => void;
@@ -306,7 +317,8 @@ function ClipViewer({
   const [time, setTime] = useState(0);
   const [total, setTotal] = useState(0);
   const [sheet, setSheet] = useState(false);
-  const tab = edit ? chosenTab : "details";
+  const canEdit = !!edit && editTab;
+  const tab = canEdit ? chosenTab : "details";
   // The light editor (Edit tab): its session is shared by the stage, where the video the
   // clip was cut from plays with a timeline, and the side panel.
   const session = useEditSession({
@@ -380,6 +392,36 @@ function ClipViewer({
     if (v.paused) void v.play();
     else v.pause();
   }, []);
+
+  // Full screen (button, F, double-click): the viewer takes the whole screen and shows the
+  // clip alone, as tall as the screen; Up and Down still change clips, Esc comes back.
+  // Not on browsers that can't put a page element full screen (an iPhone's Safari), and
+  // not in the Edit tab: full screen hides the side panel, where its controls are.
+  const [full, setFull] = useState(false);
+  const canFull = document.fullscreenEnabled && !editing;
+  useEffect(() => {
+    const node = dialog.current;
+    const sync = () => setFull(!!node && document.fullscreenElement === node);
+    document.addEventListener("fullscreenchange", sync);
+    return () => {
+      document.removeEventListener("fullscreenchange", sync);
+      if (node && document.fullscreenElement === node)
+        void document.exitFullscreen().catch(() => undefined);
+    };
+  }, []);
+  const toggleFull = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    } else if (document.fullscreenEnabled) {
+      void dialog.current?.requestFullscreen().catch(() => undefined);
+    }
+  }, []);
+  /** Close: out of full screen first, so the page isn't left full screen behind it. */
+  const leave = useCallback(() => {
+    if (document.fullscreenElement)
+      void document.exitFullscreen().catch(() => undefined);
+    onClose();
+  }, [onClose]);
   // One mute for the clip and the editor's player.
   const toggleMute = useCallback(() => {
     setMuted((was) => {
@@ -393,9 +435,11 @@ function ClipViewer({
   // set the start and end at the playhead, S and E play across the start and end.
   const latest = useLatest({
     onGo,
-    onClose,
+    onClose: leave,
     toggle,
     toggleMute,
+    toggleFull,
+    canFull,
     index,
     hasNext,
     hasPrevious,
@@ -432,7 +476,19 @@ function ClipViewer({
       }
       if (event.key === "Escape") {
         event.preventDefault();
-        k.onClose();
+        // Full screen: Esc only comes back from it (browsers usually do that themselves).
+        if (document.fullscreenElement)
+          void document.exitFullscreen().catch(() => undefined);
+        else k.onClose();
+      } else if (
+        event.key.toLowerCase() === "f" &&
+        k.canFull &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        k.toggleFull();
       } else if (
         (event.key === "ArrowDown" || event.key === "j") &&
         k.hasNext &&
@@ -512,7 +568,7 @@ function ClipViewer({
           <EditedTag detail={detail} />
         </div>
       </div>
-      {edit && (
+      {canEdit && (
         <Segmented
           label="Clip panel"
           value={tab}
@@ -590,8 +646,14 @@ function ClipViewer({
       // Always dark, whatever the theme: a screening room for the clip.
       className="dark text-foreground fixed inset-0 z-50 bg-black"
     >
-      {/* Top bar: where you are, previous and next, close. */}
-      <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/80 to-transparent p-3 sm:p-4">
+      {/* Top bar: where you are, previous and next, close. Where the clip reaches the top
+          (a wide window, full screen), the bar sits over the empty sides, so it has no shade. */}
+      <div
+        className={cn(
+          "absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/80 to-transparent p-3 sm:p-4",
+          full ? "sm:bg-none" : !editing && "xl:bg-none",
+        )}
+      >
         <span className="tabular px-1 text-sm text-white/80">
           {index + 1} of {clips.length}
         </span>
@@ -618,7 +680,7 @@ function ClipViewer({
             ref={closeButton}
             type="button"
             aria-label="Close"
-            onClick={onClose}
+            onClick={leave}
             className={round}
           >
             <X className="size-5" aria-hidden />
@@ -626,7 +688,14 @@ function ClipViewer({
         </div>
       </div>
 
-      <div className="flex h-full w-full items-center justify-center sm:gap-8 sm:px-6 sm:py-20">
+      {/* The clip as tall as the window allows: on wide windows (xl) it reaches from top to
+          bottom with the top bar's buttons beside it; narrower ones keep room for the bar. */}
+      <div
+        className={cn(
+          "flex h-full w-full items-center justify-center",
+          full ? "p-0" : cn("sm:gap-8 sm:px-6 sm:py-20", !editing && "xl:py-4"),
+        )}
+      >
         {player ? (
           <div className="flex h-full max-w-4xl min-w-0 flex-1 flex-col justify-start overflow-y-auto pt-16 pb-24 sm:justify-center sm:overflow-visible sm:p-0">
             <EditPlayer
@@ -648,7 +717,10 @@ function ClipViewer({
           <div
             ref={stage}
             style={{ transformOrigin: "0 0" }}
-            className="relative aspect-[9/16] h-full max-w-full overflow-hidden bg-black sm:rounded-xl"
+            className={cn(
+              "relative aspect-[9/16] h-full max-w-full overflow-hidden bg-black",
+              !full && "sm:rounded-xl",
+            )}
           >
             <video
               key={clip.name}
@@ -663,6 +735,7 @@ function ClipViewer({
               onEnded={() => setPlaying(false)}
               onLoadedMetadata={(e) => setTotal(e.currentTarget.duration)}
               onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+              onDoubleClick={canFull ? toggleFull : undefined}
               onPointerDown={(e) => {
                 touch.current = { y: e.clientY, x: e.clientX };
               }}
@@ -698,7 +771,12 @@ function ClipViewer({
               </button>
             )}
             {/* Player controls along the bottom of the clip. */}
-            <div className="absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 bg-gradient-to-t from-black/80 to-transparent px-2 pt-8 pb-2 text-white max-sm:pb-24">
+            <div
+              className={cn(
+                "absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 bg-gradient-to-t from-black/80 to-transparent px-2 pt-8 pb-2 text-white",
+                !full && "max-sm:pb-24",
+              )}
+            >
               <button
                 type="button"
                 aria-label={playing ? "Pause" : "Play"}
@@ -740,18 +818,43 @@ function ClipViewer({
                   <Volume2 className="size-5" aria-hidden />
                 )}
               </button>
+              {canFull && (
+                <button
+                  type="button"
+                  aria-label={full ? "Exit full screen" : "Full screen"}
+                  title={full ? "Exit full screen (F)" : "Full screen (F)"}
+                  onClick={toggleFull}
+                  className="press inline-flex size-10 items-center justify-center rounded-full hover:bg-white/15 pointer-coarse:size-11"
+                >
+                  {full ? (
+                    <Minimize className="size-5" aria-hidden />
+                  ) : (
+                    <Maximize className="size-5" aria-hidden />
+                  )}
+                </button>
+              )}
             </div>
           </div>
         )}
 
         {/* Wide screens: the details beside the clip. */}
-        <aside className="bg-card hidden max-h-full w-80 shrink-0 overflow-y-auto rounded-xl border p-5 sm:block">
+        <aside
+          className={cn(
+            "bg-card hidden max-h-full w-80 shrink-0 overflow-y-auto rounded-xl border p-5",
+            !full && "sm:block",
+          )}
+        >
           {details}
         </aside>
       </div>
 
       {/* Phones: the title and a Details sheet over the bottom of the clip. */}
-      <div className="absolute inset-x-0 bottom-0 z-20 sm:hidden">
+      <div
+        className={cn(
+          "absolute inset-x-0 bottom-0 z-20 sm:hidden",
+          full && "hidden",
+        )}
+      >
         <AnimatePresence initial={false} mode="wait">
           {sheet ? (
             <m.div

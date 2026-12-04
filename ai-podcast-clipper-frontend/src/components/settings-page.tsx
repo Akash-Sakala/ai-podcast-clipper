@@ -51,6 +51,7 @@ const NAMES: Record<Key, string> = {
   replayWeight: "Viewer replays",
   sponsorBlock: "Skip sponsor reads",
   endCard: "Credit card",
+  clipEditor: "Clip editor",
 };
 
 /** "Clips per video, 6" or "Viewer replays, Strong": what a screen reader hears after a save. */
@@ -265,6 +266,17 @@ export function SettingsPage({
             onChange={(currency) => update({ currency })}
           />
         </Row>
+        <Row
+          title="Clip editor"
+          description="An Edit tab in the clip viewer: move a clip's start and end, fix caption words, then render it again. Off, the viewer shows the clip and its details alone."
+          status={statusFor("clipEditor")}
+        >
+          <Toggle
+            label="Clip editor"
+            checked={settings.clipEditor}
+            onChange={(on) => update({ clipEditor: on })}
+          />
+        </Row>
         <NotifyRow
           on={settings.notifyWhenDone}
           onChange={(on) => void setNotify(on)}
@@ -291,6 +303,7 @@ export function SettingsPage({
               ...DEFAULT_SETTINGS,
               currency: settings.currency,
               notifyWhenDone: settings.notifyWhenDone,
+              clipEditor: settings.clipEditor,
             })
           }
           className="hover:text-foreground underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"

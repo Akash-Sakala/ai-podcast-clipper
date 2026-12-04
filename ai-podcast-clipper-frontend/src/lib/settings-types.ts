@@ -18,6 +18,8 @@ export type AppSettings = {
   notifyWhenDone: boolean;
   /** A credit card over the last seconds of every clip from a YouTube video (backend endcard.py). */
   endCard: boolean;
+  /** The light editor's Edit tab in the clip viewer (off: the viewer shows Details alone). */
+  clipEditor: boolean;
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -28,6 +30,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   replayWeight: 0.4,
   notifyWhenDone: false,
   endCard: true,
+  clipEditor: false,
 };
 
 export const MAX_CLIPS_RANGE = [3, 8] as const;
@@ -97,5 +100,6 @@ export function sanitizeSettings(
   if (typeof value.notifyWhenDone === "boolean")
     out.notifyWhenDone = value.notifyWhenDone;
   if (typeof value.endCard === "boolean") out.endCard = value.endCard;
+  if (typeof value.clipEditor === "boolean") out.clipEditor = value.clipEditor;
   return out;
 }
