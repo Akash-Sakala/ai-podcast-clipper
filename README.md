@@ -107,7 +107,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1 -StartAtSi
 
 The shortcut starts the app if it isn't running, rebuilds it first when the code changed, and opens it in its own window (Chrome's or Edge's app mode). Closing the window leaves the server running; `scripts\clipper.ps1 -Stop` stops it. You can also install it from the browser (the install icon in the address bar) for a taskbar icon.
 
-By hand: `cd ai-podcast-clipper-frontend; npm run build; npm run start` (or `npm run preview`), then open http://127.0.0.1:3000. For development with hot reload use `npm run dev`. The app answers only on this computer and refuses requests from other sites.
+By hand: `cd ai-podcast-clipper-frontend; npm run start`, then open http://127.0.0.1:3000. It (re)starts the app in the background, building it first when the code changed, so it works whether or not the app is already running; `npm run stop` stops it. For development with hot reload use `npm run dev`. The app answers only on this computer and refuses requests from other sites.
 
 **Upgrading from a version that kept its data in the repo:** run `powershell -ExecutionPolicy Bypass -File scripts\move-data.ps1` once. It moves `data\` to `%LOCALAPPDATA%\ai-podcast-clipper\data`, out of OneDrive; until then the app keeps using `data\`.
 

@@ -8,7 +8,8 @@ Local Next.js app for the podcast clipper. No accounts, payments or database:
 ```powershell
 npm install
 npm run dev                       # development, http://127.0.0.1:3000
-npm run build; npm run start      # production build for daily use (npm run preview does both)
+npm run start                     # daily use: (re)starts the app in the background, building first if the code changed
+npm run stop                      # stops it (a video being processed carries on)
 npm run lint; npx tsc --noEmit    # checks; also npm run format:check
 ```
 
