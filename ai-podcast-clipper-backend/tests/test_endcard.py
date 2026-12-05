@@ -195,7 +195,21 @@ def test_encode_with_a_card_maps_the_filter_graph(tmp_path, monkeypatch):
         "subtitles_card.ass", 25.5)
     assert cmd[cmd.index("-map") + 1] == "[v]" and "1:a:0?" in cmd
     image = cmd.index(str(card.resolve()))
-    assert cmd[image - 1] == "-i" and cmd[image - 7:image - 5] == ["-loop", "1"]   # a still, looped
+    assert cmd[image - 1] == "-i" and cmd[image - 9:image - 7] == ["-loop", "1"]   # a still, looped
+    # only over its own window: from the frame at or before 25.5 s to a second past the end
+    assert cmd[image - 5:image - 1] == ["-itsoffset", "25.48", "-t", "5.52"]
+
+
+def test_the_card_input_starts_on_the_frame_grid_at_or_before_the_card():
+    assert render.end_card_window(55.5, 60.0) == (55.48, 60.0 + 1 - 55.48)     # 55.5 is between frames
+    assert render.end_card_window(35.5, 40.0)[0] == 35.48
+    assert render.end_card_window(3.0, 6.0) == (3.0, 4.0)                     # on a frame: that frame
+    assert render.end_card_window(58.26, 62.76)[0] == 58.24
+    for card_start in (0.0, 0.04, 12.345, 115.5):
+        offset, length = render.end_card_window(card_start, 200.0)
+        frames = offset * render.FPS
+        assert abs(frames - round(frames)) < 1e-9 and offset <= card_start < offset + 1 / render.FPS
+        assert abs(offset + length - 201.0) < 1e-9
 
 
 def test_captions_move_above_the_card_when_it_appears(tmp_path):

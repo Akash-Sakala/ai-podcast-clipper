@@ -889,16 +889,31 @@ def end_card_filter(subtitles_name: str, card_start: float) -> str:
             f"[base][card]overlay=x=0:y='{y}':enable='gte(t,{t0})':eof_action=pass:shortest=1[v]")
 
 
+def end_card_window(card_start: float, duration: float) -> tuple[float, float]:
+    """(when the card input starts, how long it runs). The card PNG is read again for every
+    frame it is looped for, and its fade and overlay run on each of them, so it is fed only
+    from the last frame time at or before card_start (on the clip's 25 fps grid: every card
+    frame keeps the time, and so the fade, it had when the card was looped over the whole
+    clip) to a second past the clip's end, as before. Same pixels, about 18 s less per clip
+    on Modal's FFmpeg 4.4 (it was ~60% of the encode)."""
+    frames = math.floor(card_start * FPS + 1e-6)
+    offset = max(0, frames) / FPS
+    return offset, duration + 1 - offset
+
+
 def encode_pass(segment: pathlib.Path, width: int, height: int, chosen: list, subtitles: pathlib.Path,
                 duration: float, out: pathlib.Path, encoder: str, tick, replace: dict[int, int] | None = None,
                 audio_chain: str | None = None, card: pathlib.Path | None = None,
                 card_start: float | None = None) -> None:
     # FFmpeg runs in the subtitles' folder and gets only the file name: a full path in a
     # filter would need escaping ("C:\\..." on Windows breaks the ass filter's option parsing).
-    # The end card is an input (a path there needs no escaping), looped as a still.
+    # The end card is an input (a path there needs no escaping), looped as a still over its
+    # own window (end_card_window).
     if card is not None:
         start = end_card_start(duration) if card_start is None else card_start
-        video = ["-loop", "1", "-framerate", str(FPS), "-t", f"{duration + 1:.2f}", "-i", str(card.resolve()),
+        offset, length = end_card_window(start, duration)
+        video = ["-loop", "1", "-framerate", str(FPS), "-itsoffset", f"{offset:.2f}", "-t", f"{length:.2f}",
+                 "-i", str(card.resolve()),
                  "-filter_complex", end_card_filter(subtitles.name, start), "-map", "[v]"]
     else:
         video = ["-map", "0:v:0", "-vf", f"ass={subtitles.name}"]
