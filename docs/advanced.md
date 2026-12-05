@@ -276,6 +276,7 @@ The YouTube video starts downloading as soon as the audio stream is on the lapto
 
 **Phase 2, `render_clips`**, once the laptop has cut and uploaded each chosen clip's footage (`cutter.py`, `segments.py`: one stream-copied piece per clip, checked packet by packet, uploaded as `footage/clip_N.mp4`):
 - One GPU container (`Renderer`) per clip, all at the same time. Each seeks into its footage (`segments.py` makes the result identical to rendering from the whole video) and finds the speaker with LR-ASD.
+- The segment's other reads (its 16 kHz audio for LR-ASD, its loudness for the -14 LUFS pass, the scene cuts) run in threads while the main thread makes the thumbnails and detects faces (`render.render_clip`); they read the same file and give the same results, so the clip is the same to the frame. Measured on an A10 (a 57.8 s clip, rendered twice each way): all 4,152 video and audio frames identical, 48.4 -> 45.4 s per clip (cut step 8.0 -> 6.3 s).
 - One encode on the GPU's NVENC encoder adds the captions (one line of 3-5 words, 25% up from the bottom, each up at least 0.8 s, the spoken word in amber; the `SUBTITLE_*` constants in `render.py`) and the audio brought to -14 LUFS with a short fade. The clip is written straight to the volume.
 - The runner downloads each clip as it appears in the progress `ready` list, up to `CLIP_DOWNLOADS_AT_ONCE` at a time, and publishes it to `job.json` `liveClips` so the app shows it at once.
 - A container that starts without a working GPU or NVENC fails at start-up instead of rendering slowly on the CPU.

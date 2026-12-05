@@ -94,7 +94,7 @@ ENCODERS = {
 # Share of a clip's work per step, for live progress.
 STEP_WEIGHTS = {"cut": 0.05, "detect": 0.45, "score": 0.15, "render": 0.35}
 # PySceneDetect decodes the segment with OpenCV in a thread while pass 1 (S3FD) runs: same
-# input, same code, same scene list; only the waiting overlaps. False = one after the other.
+# input, same code, same scene list; only the waiting overlaps. False = before pass 1, in turn.
 SCENE_DETECT_IN_THREAD = True
 
 
@@ -986,25 +986,26 @@ def render_clip(models, source: pathlib.Path, start: float, end: float, words: l
         encoder = "x264"
         cut_segment(source, start, duration, segment, encoder, target_us)
     width, height = video_size(segment)
-    audio = read_audio_16k(segment)
-    loudness = measure_loudness(segment) if loudness_enabled() else None
-    thumbs = frame_thumbs(segment)
-    flashes = flash_frames(thumbs, flash_max_frames())
-    expected_frames = max(1, int(round(duration * FPS)))
-    timings["cut"] = time.time() - t
-    report("cut", 1)
+    # The audio, its loudness and the scene cuts are separate reads of the segment: they run in
+    # threads while this one makes the thumbnails and detects faces (same inputs, same results).
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="segment") as pool:
+        pending_audio = pool.submit(read_audio_16k, segment)
+        pending_loudness = pool.submit(measure_loudness, segment) if loudness_enabled() else None
+        pending_scenes = pool.submit(fast_asd.scene_detect, str(segment)) if SCENE_DETECT_IN_THREAD else None
+        thumbs = frame_thumbs(segment)
+        flashes = flash_frames(thumbs, flash_max_frames())
+        expected_frames = max(1, int(round(duration * FPS)))
+        timings["cut"] = time.time() - t
+        report("cut", 1)
 
-    t = time.time()
-    if SCENE_DETECT_IN_THREAD:
-        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="scenes") as pool:
-            pending_scenes = pool.submit(fast_asd.scene_detect, str(segment))
-            faces = detect_pass(models, segment, width, height, conf_th,
-                                lambda n: report("detect", n / expected_frames), flashes)
-            source_scenes = pending_scenes.result()
-    else:
-        source_scenes = fast_asd.scene_detect(str(segment))
+        t = time.time()
+        source_scenes = None if pending_scenes else fast_asd.scene_detect(str(segment))
         faces = detect_pass(models, segment, width, height, conf_th,
                             lambda n: report("detect", n / expected_frames), flashes)
+        if pending_scenes:
+            source_scenes = pending_scenes.result()
+        audio = pending_audio.result()
+        loudness = pending_loudness.result() if pending_loudness else None
     scenes = drop_flash_cuts(source_scenes, flashes, thumbs)
     n_frames = len(faces)
     timings["detect"] = time.time() - t

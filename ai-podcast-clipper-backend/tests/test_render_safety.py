@@ -11,6 +11,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import threading
 import types
 import warnings
 
@@ -117,6 +118,47 @@ def test_a_decode_error_is_not_retried_as_an_encoder_problem(tmp_path, monkeypat
     with pytest.raises(render.DecodeError):
         render.render_clip(None, tmp_path / "in.mp4", 0.0, 0.4, [], tmp_path / "o.mp4", tmp_path / "w", "nvenc")
     assert calls == ["nvenc"]
+
+
+def test_the_audio_loudness_and_scene_reads_run_during_face_detection(tmp_path, monkeypatch):
+    # Each read waits until face detection has started: run before it, as they used to be,
+    # they would wait in vain. Their results still reach the steps that use them.
+    detecting, overlapped, used = threading.Event(), {}, {}
+
+    def read(name, value):
+        def wait(*args, **kwargs):
+            overlapped[name] = detecting.wait(timeout=10)
+            return value
+        return wait
+
+    def detect(*args, **kwargs):
+        detecting.set()
+        return [[] for _ in range(10)]
+
+    def encode(encode, encoder, duration, loudness, card=False):
+        used["loudness"] = loudness
+        raise render.DecodeError("stop here")
+
+    def find_tracks(scenes, faces):
+        used["scenes"] = scenes
+        return []
+
+    audio = np.zeros(16000, np.int16)
+    monkeypatch.setattr(render, "cut_segment", lambda *a, **k: None)
+    monkeypatch.setattr(render, "video_size", lambda p: (64, 36))
+    monkeypatch.setattr(render, "read_audio_16k", read("audio", audio))
+    monkeypatch.setattr(render, "measure_loudness", read("loudness", {"input_i": -20.0}))
+    monkeypatch.setattr(render.fast_asd, "scene_detect", read("scenes", []))
+    monkeypatch.setattr(render, "frame_thumbs", lambda p: np.zeros((10, 36, 64), np.uint8))
+    monkeypatch.setattr(render, "detect_pass", detect)
+    monkeypatch.setattr(render.fast_asd, "find_tracks", find_tracks)
+    monkeypatch.setattr(render, "crop_pass", lambda *a, **k: [])
+    monkeypatch.setattr(render, "write_subtitles", lambda *a, **k: 0)
+    monkeypatch.setattr(render, "encode_with_fallbacks", encode)
+    with pytest.raises(render.DecodeError):
+        render.render_clip(None, tmp_path / "in.mp4", 0.0, 0.4, [], tmp_path / "o.mp4", tmp_path / "w", "nvenc")
+    assert overlapped == {"audio": True, "loudness": True, "scenes": True}
+    assert used == {"scenes": [], "loudness": {"input_i": -20.0}}
 
 
 # --------------------------------------------------------------------------- #
