@@ -2,7 +2,7 @@
 # installed inside the Modal container).
 # transfer.py uses private parts of Modal's upload code, checked against this range
 # (outside it the plain upload is used); move the pin only after running the tests.
-modal>=1.6.4,<1.7
+modal>=1.7.0,<1.8
 yt-dlp[default]
 imageio-ffmpeg
 # Draws each clip's end-credit card (endcard.py).

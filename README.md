@@ -89,13 +89,13 @@ python tools/download_weights.py          # face-detector weights (about 90 MB),
 
 modal setup
 modal secret create ai-podcast-clipper-secret GEMINI_API_KEY=<your key> HF_TOKEN=<optional token>
-modal deploy main.py                # refuses to deploy if the weights are missing
+modal deploy main.py                # the venv's modal (1.7); refuses to deploy if the weights are missing
 
 cd ..\ai-podcast-clipper-frontend
 npm install
 ```
 
-The first deploy builds the CUDA image with the Parakeet weights (about 2.5 GB) and takes a while. After changing settings or bundled code, deploy again: see [what needs a redeploy](docs/advanced.md#when-to-redeploy). With the standard folder layout no frontend `.env` is needed.
+Deploy with the venv's `modal` (activated, or `.\.venv\Scripts\modal deploy main.py`): `main.py` refuses an older one, such as a `modal` installed in a system Python, because the deploying client also runs inside the containers and Modal retires old clients (1.1.4 stops starting apps on 2027-01-01). The first deploy builds the CUDA image with the Parakeet weights (about 2.5 GB) and takes a while. After changing settings or bundled code, deploy again: see [what needs a redeploy](docs/advanced.md#when-to-redeploy). With the standard folder layout no frontend `.env` is needed.
 
 ## Running
 
