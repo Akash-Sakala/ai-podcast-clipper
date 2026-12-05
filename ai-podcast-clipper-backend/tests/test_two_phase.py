@@ -61,7 +61,7 @@ def make_job(tmp_path, **fields):
 def phase_one(moments=MOMENTS):
     return {"moments": [dict(m) for m in moments], "ranking": {"valid": len(moments)},
             "timings": {"transcribe": 41.0, "select": 50.0}, "transcription": {"audioSeconds": 1800.0},
-            "subtitles": "parakeet", "clipWords": None, "gpu": "A10",
+            "gpu": "A10",
             "usages": [{**USAGE, "stage": "transcribe"}], "orchestratorSeconds": 95.0,
             "orchestrator": {"cpu": 0.125, "memoryGiB": 0.5}}
 
@@ -768,18 +768,6 @@ def test_rerank_of_a_youtube_job_ranks_while_the_video_downloads(tmp_path, monke
     assert (job_dir / "clips" / "clip_0.mp4").read_bytes() == b"old"
 
 
-def test_rerank_of_a_legacy_whistle_job_uses_the_whole_video(tmp_path, monkeypatch):
-    job_dir = done_job(tmp_path, engine={"transcriber": "whistle"})
-    world = World(tmp_path, monkeypatch)
-    first = phase_one()
-    first["clipWords"] = [[{"word": "a"}], [{"word": "b"}]]
-    world.outcomes["transcribe_and_rank"] = lambda call: (world.phase_one(call), first)[1]
-    assert pipeline.run_rerank(job_dir, 5, keep_remote=False) == 0
-    assert [r for _, r in world.uploads] == [f"/{JOB_ID}/input.mp4", f"/{JOB_ID}/transcript.json"]
-    assert world.spawns[0][1][3:] == ("uploaded", "input.mp4")
-    assert world.spawns[1][1][2:] == (None, [[{"word": "a"}], [{"word": "b"}]])
-
-
 def test_rerank_of_an_upload_without_its_file_asks_for_it(tmp_path, monkeypatch):
     job_dir = done_job(tmp_path, source="upload", youtubeUrl=None)
     world = World(tmp_path, monkeypatch)
@@ -862,19 +850,6 @@ def test_the_whole_video_fallback_never_deletes_the_kept_video(tmp_path, monkeyp
     monkeypatch.setattr(phases.cutter, "make_footage", unsupported)
     assert pipeline.run_rerank(job_dir, 5, keep_remote=False) == 0
     assert ("input.mp4", f"/{JOB_ID}/input.mp4") in world.uploads
-    assert kept.read_bytes() == b"kept video"
-
-
-def test_a_legacy_whole_video_rerank_uploads_the_kept_video_and_keeps_it(tmp_path, monkeypatch):
-    job_dir = done_job(tmp_path, engine={"transcriber": "whistle"})
-    kept = kept_video(job_dir)
-    world = World(tmp_path, monkeypatch)
-    real_download_without_network(monkeypatch)
-    first = phase_one()
-    first["clipWords"] = [[{"word": "a"}], [{"word": "b"}]]
-    world.outcomes["transcribe_and_rank"] = lambda call: (world.phase_one(call), first)[1]
-    assert pipeline.run_rerank(job_dir, 5, keep_remote=False) == 0
-    assert world.uploads[0] == ("input.mp4", f"/{JOB_ID}/input.mp4")
     assert kept.read_bytes() == b"kept video" and videostore.holds(kept)
 
 

@@ -6,9 +6,6 @@ export type JobStatus =
   | "downloading"
   | "uploading"
   | "processing" // GPU: transcribe (Parakeet), rank (Gemini), render
-  | "transcribing" // legacy (removed Whistle engine)
-  | "selecting" // legacy
-  | "rendering" // legacy
   | "saving"
   | "done"
   | "failed";
@@ -407,7 +404,7 @@ export type Job = {
   clipVersions?: Record<string, string>;
   /** Content fingerprint of an uploaded video (see lib/fingerprint.ts). */
   fingerprint?: string;
-  /** Every run of this job, oldest first (runner.py; older jobs: --backfill-stats). */
+  /** Every run of this job, oldest first (runner.py). */
   runs?: RunRecord[];
   /** Video facts saved by the runner (YouTube jobs). */
   meta?: { channel?: string | null; duration?: number | null } | null;
@@ -435,9 +432,6 @@ export const ACTIVE_STATUSES: JobStatus[] = [
   "downloading",
   "uploading",
   "processing",
-  "transcribing",
-  "selecting",
-  "rendering",
   "saving",
 ];
 

@@ -29,7 +29,7 @@ Everything beyond setup and everyday use. Backend commands run from `ai-podcast-
 
 ## Where files are
 
-Each video is a job folder in `%LOCALAPPDATA%\ai-podcast-clipper\data\jobs\<job id>\` (outside OneDrive; `DATA_DIR` in the frontend `.env` overrides it). Versions before 2026-11-28 kept it in the repo's `data\` folder, which the app keeps using until you move it once with `scripts\move-data.ps1`. The launcher's log is `%LOCALAPPDATA%\ai-podcast-clipper\app.log`. The last yt-dlp check is beside it in `ytdlp-update.json` (see [yt-dlp updates](#yt-dlp-updates)).
+Each video is a job folder in `%LOCALAPPDATA%\ai-podcast-clipper\data\jobs\<job id>\` (outside OneDrive; `DATA_DIR` in the frontend `.env` overrides it). The launcher's log is `%LOCALAPPDATA%\ai-podcast-clipper\app.log`. The last yt-dlp check is beside it in `ytdlp-update.json` (see [yt-dlp updates](#yt-dlp-updates)).
 
 | File | Contents |
 |---|---|
@@ -83,6 +83,7 @@ The app's **Settings page** (gear icon) saves `data/settings.json`. **Clips:** c
 | `CLIPPER_GPU` | `A10` | deploy | GPU for transcription and for each clip's render container. A list such as `L40S,A10` is a fallback order. Needs an NVENC encoder: L4, A10 or L40S, not A100/H100/H200/B200. See [Choose a GPU](#choose-a-gpu) |
 | `RENDER_MAX_CONTAINERS` | `8` | deploy | Most clip render containers running at once (Modal Starter allows 10 GPUs) |
 | `RENDER_CPU` | `4` | deploy | CPU cores reserved per render container (decoding and framing run on the CPU) |
+| `DETECT_BATCH` | `16` | deploy | Frames per face-detection (S3FD) batch on the GPU |
 | `FLASH_FRAMES_MAX` | `3` | deploy | A run of up to this many frames of another shot between two cuts in the video itself shows the frame before it instead. Remote-podcast edits often flash a frame of the side-by-side layout or a zoomed-out view, which reads as a jump. `0` = off |
 | `CLIP_LOUDNORM` | `on` | deploy | Bring each clip's audio to -14 LUFS (measured, then one even gain, peaks under -1.5 dBTP), so every clip plays at the level the platforms use. If that step fails to encode, the clip is encoded again without it (at the video's own level) rather than lost. `off` keeps the video's own level |
 | `SPEAKER_MIN_HOLD_SECONDS` | `0.5` | deploy | Shortest time the crop stays on one speaker, or on the whole frame, before it may switch. Removes split-second jumps; cuts in the video itself still switch at once. `0` = off |
@@ -305,9 +306,7 @@ Two rules decide what each clip looks like after the speaker is known (both meas
 
 ### Fallbacks to the whole video
 
-The whole video is uploaded first (as before the two phases) and both functions read `input.mp4` when:
-- the audio can't be had on its own (the audio download or the FFmpeg extraction fails; the reason is in `runner.log`), or
-- the job is a legacy re-rank of a run from the removed Whistle engine.
+The whole video is uploaded first (as before the two phases) and both functions read `input.mp4` when the audio can't be had on its own (the audio download or the FFmpeg extraction fails; the reason is in `runner.log`).
 
 Only phase 2 falls back (the whole video is uploaded after ranking, and clips render from it) when the video can't be cut into footage: `cutter.py` handles only MP4/MOV files with H.264 video and one AAC audio stream, and the cut is verified before upload; an FFmpeg error or a failed check also falls back. YouTube downloads are normally H.264 + AAC MP4, so uploads in other formats are the usual case.
 

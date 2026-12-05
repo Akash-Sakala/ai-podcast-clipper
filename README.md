@@ -52,7 +52,7 @@ flowchart LR
 3. **Phase 2.** The laptop cuts each chosen clip's footage out of the video (no re-encode) and uploads only that. Every clip renders at once in its own GPU container: LR-ASD finds the speaker, then one encode crops to 9:16 and adds the captions, -14 LUFS audio and, for YouTube videos, a credit card over the last 4.5 seconds (thumbnail, channel, title and where the clip sits in the episode).
 4. **Save.** The runner downloads each clip as soon as it is ready and the app shows it at once. The audio and footage are then deleted everywhere; the video stays only on your machine, for re-ranks.
 
-**Speed and cost** (real runs on a 4-8 Mbps uplink): the original single-phase pipeline took 13 minutes for a 30-minute video, 8 of them uploading it. Now a 35-141 minute video takes about 4-5 minutes and $0.26, Gemini included.
+**Speed and cost** (real runs on a 4-8 Mbps uplink): the original single-phase pipeline took 13 minutes for a 30-minute video, 8 of them uploading it. Now a 35-141 minute video takes about 3.5-5 minutes and $0.15-0.25, Gemini included (a 69-minute video on 2026-12-05: 3 min 36 s, $0.17).
 
 ## How it's built
 
@@ -68,7 +68,7 @@ flowchart LR
 
 - Windows, macOS or Linux (no local GPU needed)
 - [Node.js](https://nodejs.org) 20.9 or newer (22 LTS recommended), [Python 3.12](https://www.python.org/downloads/) and Git
-- A [Modal](https://modal.com) account (the Starter plan includes $30/month of credits) and a [Gemini API key](https://aistudio.google.com/apikey) from a project with billing on: the free tier runs out within a few videos a day. Ranking costs about $0.05-0.12 per video on Gemini 3.8 Flash (2026 prices; Google doubles them on 2027-01-01).
+- A [Modal](https://modal.com) account (the Starter plan includes $30/month of credits) and a [Gemini API key](https://aistudio.google.com/apikey) from a project with billing on: the free tier runs out within a few videos a day. Ranking costs about $0.05 per video (Gemini 3.5 Flash-Lite reads the transcript, 3.8 Flash judges; 2026 prices, and Google doubles Flash's on 2027-01-01).
 - Optional: a [Hugging Face token](https://huggingface.co/settings/tokens), if the first deploy hits download rate limits
 
 ## One-time setup
@@ -109,8 +109,6 @@ The shortcut starts the app if it isn't running, rebuilds it first when the code
 
 By hand: `cd ai-podcast-clipper-frontend; npm run start`, then open http://127.0.0.1:3000. It (re)starts the app in the background, building it first when the code changed, so it works whether or not the app is already running; `npm run stop` stops it. For development with hot reload use `npm run dev`. The app answers only on this computer and refuses requests from other sites.
 
-**Upgrading from a version that kept its data in the repo:** run `powershell -ExecutionPolicy Bypass -File scripts\move-data.ps1` once. It moves `data\` to `%LOCALAPPDATA%\ai-podcast-clipper\data`, out of OneDrive; until then the app keeps using `data\`.
-
 - **Home:** paste a YouTube link, click **Upload MP4**, or drop a file (up to 4 GB). Each video shows up under **Your videos** with live status.
 - **Running video:** the strip says what is happening ("Transcribing 38 min of audio"); **Cancel** stops it (the run on Modal too); **Try again** later picks up where it stopped.
 - **Clips ready:** the first time you open a finished video, its clips land in rank order and #1 lights up once; **Watch #1** opens the best clip. A click or key skips it, and it never plays for clips you watched arrive.
@@ -120,7 +118,7 @@ By hand: `cd ai-podcast-clipper-frontend; npm run start`, then open http://127.0
 - **Re-rank** asks Gemini again (no new transcription or download) and lets you keep the best of the old and new clips, clip by clip; the button says how many it keeps and deletes, and a clip you marked posted is named before it goes. **Try again** restarts a failed video; **Render again** re-renders the same moments when every clip failed.
 - **Delete** (bin icon) removes a video's clips, transcript and kept video; its stats stay.
 - **Stats** (chart icon): cost and time per run and per stage, and Modal's bill for the month.
-- **Settings** (gear icon), in three groups: **Clips** (clips per video; Viewer replays: Off, Light, Balanced or Strong; skip sponsor reads; the credit card at the end), **App** (currency; a notification when a video is done, with a Test button: on Windows it comes from Windows, so it reaches you with the app minimised or over a full-screen video) and **Storage** (kept videos).
+- **Settings** (gear icon), in three groups: **Clips** (clips per video; Viewer replays: Off, Light, Balanced or Strong; skip sponsor reads; the credit card at the end), **App** (currency; **Clip editor**; a notification when a video is done, with a Test button: on Windows it comes from Windows, so it reaches you with the app minimised or over a full-screen video) and **Storage** (kept videos).
 
 Stopping the app does not stop a running video; the app catches up when you start it again. Settings, command line and troubleshooting: [docs/advanced.md](docs/advanced.md).
 

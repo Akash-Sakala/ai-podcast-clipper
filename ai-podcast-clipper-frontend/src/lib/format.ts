@@ -184,7 +184,7 @@ function percent(p: StageJob["progress"]) {
     : "";
 }
 
-/** Current stage of an active job, also for runners that predate `progress`. */
+/** Current stage of an active job: its progress, else its status. */
 export function currentStage(job: StageJob): ProgressStage | "queued" {
   if (job.progress?.stage) return job.progress.stage;
   switch (job.status) {
@@ -192,12 +192,6 @@ export function currentStage(job: StageJob): ProgressStage | "queued" {
       return "downloading";
     case "uploading":
       return "uploading";
-    case "transcribing":
-      return "transcribing";
-    case "selecting":
-      return "ranking";
-    case "rendering":
-      return "rendering";
     case "processing":
       return "transcribing";
     case "saving":

@@ -61,6 +61,6 @@ def test_a_dry_run_saves_nothing_and_a_running_video_is_skipped(tmp_path):
     assert rewrite_captions.rewrite(job_dir, object(), "m", dry_run=True, include_posted=True,
                                     include_edited=True, generate=fake_generate(["a.", "b.", "c."])) == 3
     assert (job_dir / "job.json").read_text(encoding="utf-8") == before
-    running = make_job(tmp_path / "other", status="rendering")
+    running = make_job(tmp_path / "other", status="processing")
     assert rewrite_captions.rewrite(running, object(), "m", dry_run=False, include_posted=True,
                                     include_edited=True, generate=fake_generate(["a."])) == 0

@@ -15,9 +15,6 @@ Deploy once with `modal deploy main.py`. The local runner (runner.py) works in t
 
 transcript="parakeet"  transcribe <media> (audio.m4a / audio.flac, or the whole input.mp4).
 transcript="reuse"     re-rank & re-render: reuse the transcript.json the runner uploaded.
-transcript="uploaded"  legacy jobs from the removed Whistle engine: reuse their transcript,
-                       re-transcribe each chosen clip with Parakeet from input.mp4 for
-                       accurate subtitles (returned as "clipWords" for render_clips).
 
 Volume layout (per job):
     /<job_id>/audio.m4a          the video's audio (stream copy), or audio.flac: phase 1 input
@@ -36,8 +33,8 @@ Contract with runner.py (keep it when changing these functions):
   while rendering it also has "ready": [clip names already committed], so the runner
   downloads each clip while the others still render. Per-clip entries "<job_id>:clip<N>"
   hold a fraction (0-1).
-- transcribe_and_rank returns {"moments", "ranking", "timings", "transcription", "subtitles",
-  "clipWords", "gpu", "usages", "orchestratorSeconds", "orchestrator"}; render_clips returns
+- transcribe_and_rank returns {"moments", "ranking", "timings", "transcription", "gpu",
+  "usages", "orchestratorSeconds", "orchestrator"}; render_clips returns
   {"clips", "errors", "timings", "clipTimings", "gpu", "cost", "usages", "orchestratorSeconds",
   "orchestrator"}; write_post returns {"posts", "ranking", "cost", "usages",
   "orchestratorSeconds", "orchestrator"}. "usages" (one per container call: gpu, cpu, memoryGiB, seconds,
@@ -268,22 +265,6 @@ class Transcriber:
                 "stats": {"audioSeconds": round(audio_s, 1), "words": len(words),
                           "realTimeFactor": round(audio_s / max(took, 1e-6), 1)},
                 "usage": self.usage.report(started)}
-
-    @modal.method()
-    def transcribe_ranges(self, job_id: str, ranges: list) -> dict:
-        """Legacy Whistle jobs: Parakeet words for each (start, end) clip range."""
-        started = UsageTracker.begin()
-        jobs_volume.reload()
-        audio = read_audio(JOBS_PATH / job_id / "input.mp4")
-        out = []
-        for start, end in ranges:
-            piece = audio[int(start * 16000):int(end * 16000)]
-            try:
-                out.append(self.parakeet.transcribe(piece, offset_s=start))
-            except Exception as exc:  # noqa: BLE001 - fall back to the uploaded transcript
-                print(f"Re-transcribing {start}-{end} failed: {exc!r}")
-                out.append(None)
-        return {"words": out, "usage": self.usage.report(started)}
 
 
 # --------------------------------------------------------------------------- #
@@ -535,9 +516,9 @@ def transcribe_and_rank(job_id: str, max_clips: int = DEFAULT_MAX_CLIPS, context
     timings, stats, usages, gpus = {}, {}, [], []
 
     started = time.time()
-    if transcript in ("uploaded", "reuse"):
+    if transcript == "reuse":
         words = load_words(job_dir)
-        print(f"Using the saved transcript ({len(words)} words, mode {transcript})")
+        print(f"Using the saved transcript ({len(words)} words)")
     else:
         if not (job_dir / media).exists():
             raise FileNotFoundError(f"{job_dir / media} not found in the jobs volume")
@@ -559,21 +540,9 @@ def transcribe_and_rank(job_id: str, max_clips: int = DEFAULT_MAX_CLIPS, context
     jobs_volume.commit()
     timings["select"] = round(time.time() - started, 1)
 
-    clip_words_list, subtitles = None, "parakeet"
-    if transcript == "uploaded" and clip_moments:
-        words_per_clip = [clip_words(words, float(m["start"]), float(m["end"])) for m in clip_moments]
-        refined = Transcriber().transcribe_ranges.remote(
-            job_id, [(float(m["start"]), float(m["end"])) for m in clip_moments])
-        usages.append({**refined["usage"], "stage": "transcribe"})
-        better = refined["words"]
-        clip_words_list = [b if b else w for b, w in zip(better, words_per_clip)]
-        n_refined = sum(1 for b in better if b)
-        subtitles = "parakeet" if n_refined == len(better) else ("mixed" if n_refined else "whistle")
-
     seconds, orchestrator = orchestrator_usage(job_started, job_cpu)
     print(f"Job {job_id}: {len(clip_moments)} moments, timings {timings}")
     return {"moments": clip_moments, "ranking": ranking, "timings": timings, "transcription": stats,
-            "subtitles": subtitles, "clipWords": clip_words_list,
             "gpu": ", ".join(sorted({costs.gpu_label(g) or g for g in gpus if g})) or None,
             "usages": usages, "orchestratorSeconds": seconds, "orchestrator": orchestrator}
 
@@ -600,7 +569,7 @@ def write_post(clip_moments: list, words: list, context: dict | None = None) -> 
 
 @app.function(timeout=3600, retries=0, cpu=PROCESS_JOB_CPU, memory=PROCESS_JOB_MEMORY_MB,
               secrets=[settings_secret], volumes={str(JOBS_PATH): jobs_volume})
-def render_clips(job_id: str, moments: list, footage: list | None = None, clip_words_list: list | None = None) -> dict:
+def render_clips(job_id: str, moments: list, footage: list | None = None) -> dict:
     """Phase 2: render every moment at once, each from its footage (or the whole video)."""
     job_started, job_cpu = time.time(), cpu_seconds()
     jobs_volume.reload()
@@ -609,9 +578,8 @@ def render_clips(job_id: str, moments: list, footage: list | None = None, clip_w
         source, _ = render_source(next((f for f in footage or [] if int(f["index"]) == i), None))
         if not (job_dir / source).exists():
             raise FileNotFoundError(f"{job_dir / source} not found in the jobs volume")
-    if clip_words_list is None:
-        words = load_words(job_dir)
-        clip_words_list = [clip_words(words, float(m["start"]), float(m["end"])) for m in moments]
+    words = load_words(job_dir)
+    clip_words_list = [clip_words(words, float(m["start"]), float(m["end"])) for m in moments]
 
     started = time.time()
     clips, errors, render_usages, clip_timings = ([], [], [], []) if not moments else \

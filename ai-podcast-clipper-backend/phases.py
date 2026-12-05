@@ -13,7 +13,7 @@ lookup and saving the clips):
 
 The whole video is uploaded as before (phase 1 then reads it) when the audio can't be had on
 its own, and for phase 2 alone when the video can't be cut into footage (cutter.Unsupported:
-only MP4/MOV with H.264 and one AAC track are cut). Legacy Whistle re-ranks always use it.
+only MP4/MOV with H.264 and one AAC track are cut).
 
 Local files live in <temp>/ai-podcast-clipper/<job id> (youtube.download_folder): the YouTube
 video (kept until the run succeeds, so Try again needs no new download), audio/ and footage/
@@ -302,7 +302,7 @@ def render_on_modal(job: Job, functions: dict, first: dict, footage: list | None
     started = time.time()
     if saver is not None and hasattr(saver, "describe"):
         saver.describe(first["moments"])
-    call = spawn(job, functions[RENDER_FUNCTION], job.id, first["moments"], footage, first.get("clipWords"))
+    call = spawn(job, functions[RENDER_FUNCTION], job.id, first["moments"], footage)
     second = wait_for(call, job, on_ready=saver.fetch if saver else None)
     finished(job)
     timings.update({f"gpu_{k}": v for k, v in (second.get("timings") or {}).items()})
@@ -319,7 +319,7 @@ def merge_results(first: dict, second: dict | None) -> dict:
     usages = [*(first.get("usages") or []), *(second.get("usages") or [])]
     cost = costs.estimate(usages, orchestrator_seconds=seconds, orchestrator=orchestrator)
     return {"clips": second.get("clips") or [], "moments": first.get("moments") or [],
-            "errors": second.get("errors") or [], "subtitles": first.get("subtitles") or "parakeet",
+            "errors": second.get("errors") or [],
             "timings": {**(first.get("timings") or {}), **(second.get("timings") or {})},
             "transcription": first.get("transcription") or {}, "gpu": second.get("gpu") or first.get("gpu"),
             "ranking": first.get("ranking") or {}, "cost": cost, "clipTimings": second.get("clipTimings") or [],
@@ -415,13 +415,11 @@ def two_phase_run(job: Job, volume, functions: dict, max_clips: int, mode: str, 
 def process_on_modal(job: Job, max_clips: int, mode: str, timings: dict, saver=None, *, volume, context: dict,
                      keep_video: bool = False) -> dict:
     """Everything between the replay lookup and saving: media to Modal, phase 1, phase 2.
-    mode: "parakeet" (transcribe), "reuse" (re-rank with transcript.json), "uploaded"
-    (legacy Whistle re-rank). Returns the merged result (merge_results)."""
+    mode: "parakeet" (transcribe) or "reuse" (re-rank with transcript.json). Returns the merged
+    result (merge_results)."""
     functions = lookup_functions()
     if job.data.get("source") != "youtube":
         local_upload(job)
-    if mode == "uploaded":
-        return whole_video_run(job, volume, functions, max_clips, mode, context, timings, saver, keep_video)
     media, audio_format = None, None
     early: list[VideoDownload] = []      # the video download started during the audio upload, if any
 

@@ -116,8 +116,7 @@ def main() -> int:
     source.add_argument("--notify-test", action="store_true",
                         help="Show a Windows notification, as when a video is done, then exit")
     parser.add_argument("--data-dir", default=os.environ.get("DATA_DIR", str(DEFAULT_DATA_DIR)),
-                        help="Where job folders are stored (default: %%LOCALAPPDATA%%\\ai-podcast-clipper\\data, "
-                             "or ../data while it holds the jobs of an older version)")
+                        help="Where job folders are stored (default: %%LOCALAPPDATA%%\\ai-podcast-clipper\\data)")
     parser.add_argument("--max-clips", type=int, default=None,
                         help="Clips per video (default: the app's Settings, else 5)")
     parser.add_argument("--keep-remote", action="store_true",

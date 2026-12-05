@@ -11,8 +11,6 @@ import time
 
 BACKEND_DIR = pathlib.Path(__file__).resolve().parent
 
-LEGACY_DATA_DIR = BACKEND_DIR.parent / "data"     # inside the repo (and so inside OneDrive on the laptop)
-
 
 def app_data_root() -> pathlib.Path:
     """Where the app keeps its own files outside the repo: %LOCALAPPDATA%\\ai-podcast-clipper on
@@ -24,18 +22,9 @@ def app_data_root() -> pathlib.Path:
     return pathlib.Path(base) / "ai-podcast-clipper"
 
 
-def _holds_data(folder: pathlib.Path) -> bool:
-    return (folder / "jobs").is_dir() or (folder / "stats").is_dir() or (folder / "settings.json").is_file()
-
-
 def default_data_dir() -> pathlib.Path:
-    """The data folder when DATA_DIR is not set, chosen like the web app's lib/paths.ts:
-    <app data root>/data, except while only the repo's data folder holds jobs (an older
-    version's, not moved yet: scripts/move-data.ps1)."""
-    local = app_data_root() / "data"
-    if not _holds_data(local) and _holds_data(LEGACY_DATA_DIR):
-        return LEGACY_DATA_DIR
-    return local
+    """The data folder when DATA_DIR is not set, as in the web app's lib/paths.ts."""
+    return app_data_root() / "data"
 
 
 DEFAULT_DATA_DIR = default_data_dir()
