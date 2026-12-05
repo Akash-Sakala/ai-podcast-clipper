@@ -73,6 +73,24 @@ export function postBody(draft: PostDraft): string {
     .join("\n\n");
 }
 
+/**
+ * Where a collapsed Reels caption stops and Instagram shows "more": after about 125
+ * characters (at the end of the last whole word), or sooner at the first line break.
+ * Null when the whole text shows.
+ */
+export const REELS_FOLD = 125;
+
+export function reelsFold(text: string): number | null {
+  const lineBreak = text.indexOf("\n");
+  let fold = Math.min(REELS_FOLD, lineBreak < 0 ? Infinity : lineBreak);
+  if (fold >= text.trimEnd().length) return null;
+  if (fold === REELS_FOLD && /\S/.test(text[fold] ?? "")) {
+    const space = text.lastIndexOf(" ", fold);
+    if (space > REELS_FOLD - 25) fold = space;
+  }
+  return fold;
+}
+
 export function postedOn(post: ClipPost | null | undefined): Platform[] {
   return PLATFORMS.filter((p) => post?.posted?.[p.id]).map((p) => p.id);
 }

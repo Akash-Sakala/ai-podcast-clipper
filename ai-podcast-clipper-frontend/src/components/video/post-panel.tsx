@@ -1,7 +1,14 @@
 "use client";
 
-import { Check, Copy, Loader2, RotateCw, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Check, Copy, Loader2, Pencil, RotateCw, Sparkles } from "lucide-react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { responseError, statusSentence } from "~/lib/request-error";
 import type { ClipDetail, ClipPost, Platform } from "~/lib/job-types";
@@ -13,6 +20,7 @@ import {
   POST_LIMITS,
   postBody,
   type PostChange,
+  reelsFold,
   type PostDraft,
 } from "~/lib/post-text";
 import { cn } from "~/lib/utils";
@@ -177,9 +185,6 @@ export function usePostDraft({
 
 export type PostDraftApi = ReturnType<typeof usePostDraft>;
 
-const field =
-  "bg-muted/60 focus-visible:ring-ring w-full rounded-lg border px-3 py-2 text-sm leading-snug outline-none focus-visible:ring-2 read-only:opacity-80";
-
 function shortDate(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, {
     day: "numeric",
@@ -187,11 +192,14 @@ function shortDate(iso: string) {
   });
 }
 
+type Block = "title" | "body";
+
 /**
- * The clip's post text (title, caption, hashtags, credit) and how to post it by hand: for
- * Shorts, Copy title and Copy description (YouTube has a box for each); for Reels, Copy
- * caption (Instagram has one). Each platform's Posted toggle sits beside its buttons.
- * Read-only for a re-rank's new set (until it is kept) and while the video runs.
+ * The clip's post as it will read on each platform, and how to post it by hand: the Shorts
+ * title, then the text under it (the Shorts description and, the same words, the Reels
+ * caption, marked where Reels folds it to "more"). Copy sits beside each block; a click on
+ * the text edits it there. Posted marks per platform below. Read-only for a re-rank's new
+ * set (until it is kept) and while the video runs.
  */
 export function PostPanel({
   api,
@@ -209,15 +217,17 @@ export function PostPanel({
   rewrite?: { jobId: string; clip: string; userEdited: boolean } | null;
 }) {
   const { draft, posted, stamp, state, edit, leave, togglePosted, retry } = api;
-  const [copied, setCopied] = useState<string | null>(null);
+  const [copied, setCopied] = useState<Block | null>(null);
+  const [editing, setEditing] = useState<Block | null>(null);
   const id = useId();
   const copyTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  if (editing && !editable) setEditing(null);
 
-  const copy = async (key: string, text: string) => {
+  const copy = async (block: Block, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(key);
+      setCopied(block);
       window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => setCopied(null), 1500);
     } catch {
@@ -225,50 +235,23 @@ export function PostPanel({
     }
   };
 
+  const title = draft.title.trim();
   const body = postBody(draft);
-  const copyFor: Record<
-    Platform,
-    { key: string; label: string; text: string }[]
-  > = {
-    shorts: [
-      { key: "shorts-title", label: "title", text: draft.title.trim() },
-      { key: "shorts-body", label: "description", text: body },
-    ],
-    reels: [{ key: "reels-body", label: "caption", text: body }],
+  const fold = reelsFold(body);
+  /** Leaving a block's editor: everything still typed is saved. */
+  const done = () => {
+    leave("hashtags");
+    setEditing(null);
   };
-
-  const rows: {
-    key: keyof PostDraft;
-    label: string;
-    multiline?: boolean;
-    limit?: number;
-    placeholder?: string;
-  }[] = [
-    {
-      key: "title",
-      label: "Title",
-      limit: POST_LIMITS.title,
-      placeholder: "Shorts title",
-    },
-    {
-      key: "caption",
-      label: "Caption",
-      multiline: true,
-      placeholder: "What the viewer gets, then a question",
-    },
-    { key: "hashtags", label: "Hashtags", placeholder: "#podcast #startups" },
-    {
-      key: "credit",
-      label: "Credit",
-      placeholder: "Clip from <show>, full episode: <link>",
-    },
-  ];
 
   return (
     <section aria-labelledby={`${id}-heading`} className="space-y-3">
-      <h3 id={`${id}-heading`} className="text-sm font-semibold">
-        Post
-      </h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 id={`${id}-heading`} className="text-sm font-semibold">
+          Post
+        </h3>
+        <SaveState state={state} retry={retry} />
+      </div>
       {rewrite && <RewriteRow {...rewrite} api={api} />}
       {!editable && readOnlyNote ? (
         <p className="text-muted-foreground text-xs leading-relaxed">
@@ -276,165 +259,413 @@ export function PostPanel({
         </p>
       ) : !hasPost ? (
         <p className="text-muted-foreground text-xs leading-relaxed">
-          Gemini wrote no text for this clip. Type your own; it saves as you go.
+          Gemini wrote no text for this clip. Click below to write your own; it
+          saves as you go.
         </p>
       ) : null}
 
-      {rows.map((row) => {
-        const inputId = `${id}-${row.key}`;
-        const value = draft[row.key];
-        const over = row.limit != null && value.length > row.limit;
-        return (
-          <div key={row.key} className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor={inputId}
-                className="text-muted-foreground text-xs font-medium"
-              >
-                {row.label}
-              </label>
-              {row.limit != null && (
-                <span
-                  className={cn(
-                    "tabular text-xs",
-                    over ? "text-destructive" : "text-muted-foreground",
-                  )}
-                >
-                  {value.length}/{row.limit}
-                </span>
-              )}
-            </div>
-            {row.multiline ? (
-              <textarea
-                id={inputId}
-                value={value}
-                rows={4}
-                readOnly={!editable}
-                maxLength={POST_LIMITS.caption}
-                placeholder={row.placeholder}
-                onChange={(e) => edit(row.key, e.target.value)}
-                onBlur={() => leave(row.key)}
-                className={cn(field, "resize-y")}
-              />
-            ) : (
-              <input
-                id={inputId}
-                type="text"
-                value={value}
-                readOnly={!editable}
-                maxLength={row.limit ?? POST_LIMITS.credit}
-                placeholder={row.placeholder}
-                onChange={(e) => edit(row.key, e.target.value)}
-                onBlur={() => leave(row.key)}
-                className={cn(field, "h-9 pointer-coarse:h-11")}
-              />
-            )}
-          </div>
-        );
-      })}
+      <PreviewBlock
+        label="Shorts title"
+        what="title"
+        copyLabel="Copy title"
+        text={title}
+        copied={copied === "title"}
+        onCopy={() => void copy("title", title)}
+        editable={editable}
+        editing={editing === "title"}
+        onEdit={() => setEditing("title")}
+        onDone={done}
+        editor={
+          <TitleEditor
+            id={`${id}-title`}
+            value={draft.title}
+            onChange={(value) => edit("title", value)}
+          />
+        }
+      >
+        <p className="font-medium [overflow-wrap:anywhere]">
+          {title || <Empty>Add a title</Empty>}
+        </p>
+      </PreviewBlock>
 
-      <div className="divide-y rounded-lg border">
+      <PreviewBlock
+        label="Shorts description · Reels caption"
+        what="description and caption"
+        copyLabel="Copy text"
+        copyNote="description and caption"
+        text={body}
+        copied={copied === "body"}
+        onCopy={() => void copy("body", body)}
+        editable={editable}
+        editing={editing === "body"}
+        onEdit={() => setEditing("body")}
+        onDone={done}
+        editor={<BodyEditor id={id} api={api} />}
+        foot={
+          fold != null && (
+            <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+              <FoldMark />
+              Reels shows the text up to here, then “more”.
+            </p>
+          )
+        }
+      >
+        {body ? (
+          <p className="[overflow-wrap:anywhere] whitespace-pre-line">
+            {fold == null ? (
+              body
+            ) : (
+              <>
+                {body.slice(0, fold)}
+                <FoldMark />
+                <span className="text-muted-foreground">
+                  {body.slice(fold)}
+                </span>
+              </>
+            )}
+          </p>
+        ) : (
+          <Empty>Add a caption, credit and hashtags</Empty>
+        )}
+      </PreviewBlock>
+
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <span className="text-muted-foreground mr-1 text-xs font-medium">
+          Posted on
+        </span>
         {PLATFORMS.map((platform) => {
           const at = posted[platform.id];
           return (
-            <div
+            <button
               key={platform.id}
-              role="group"
-              aria-label={platform.label}
-              className="space-y-2 px-3 py-2.5"
+              type="button"
+              aria-pressed={Boolean(at)}
+              disabled={!editable}
+              onClick={() => togglePosted(platform.id)}
+              className={cn(
+                "press inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium disabled:opacity-50 pointer-coarse:h-11",
+                at
+                  ? "border-tally bg-tally-soft text-foreground"
+                  : "hover:bg-accent text-muted-foreground",
+              )}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium">{platform.label}</span>
-                <button
-                  type="button"
-                  aria-pressed={Boolean(at)}
-                  disabled={!editable}
-                  onClick={() => togglePosted(platform.id)}
-                  className={cn(
-                    "press inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium disabled:opacity-50 pointer-coarse:h-11",
-                    at
-                      ? "border-tally bg-tally-soft text-foreground"
-                      : "hover:bg-accent text-muted-foreground",
-                  )}
-                >
-                  {/* The tally lamp: lit amber once the clip is posted there. */}
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "inline-flex size-4 items-center justify-center rounded-full",
-                      at
-                        ? "bg-tally text-tally-ink"
-                        : "border-muted-foreground/60 border-[1.5px]",
-                      at && stamp === platform.id && "tally-stamp",
-                    )}
-                  >
-                    {at && <Check className="size-3" strokeWidth={3} />}
-                  </span>
-                  Posted
-                  <span className="sr-only"> on {platform.label}</span>
-                  {at && (
-                    <span className="text-muted-foreground tabular font-normal">
-                      {shortDate(at)}
-                    </span>
-                  )}
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {copyFor[platform.id].map((item) => {
-                  const done = copied === item.key;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      disabled={!item.text}
-                      onClick={() => void copy(item.key, item.text)}
-                      className="bg-muted hover:bg-accent press inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium disabled:opacity-40 pointer-coarse:h-11"
-                    >
-                      {done ? (
-                        <Check className="pop-in size-3.5" aria-hidden />
-                      ) : (
-                        <Copy className="size-3.5" aria-hidden />
-                      )}
-                      {done ? "Copied" : `Copy ${item.label}`}
-                      <span className="sr-only"> for {platform.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+              {/* The tally lamp: lit amber once the clip is posted there. */}
+              <span
+                aria-hidden
+                className={cn(
+                  "inline-flex size-4 items-center justify-center rounded-full",
+                  at
+                    ? "bg-tally text-tally-ink"
+                    : "border-muted-foreground/60 border-[1.5px]",
+                  at && stamp === platform.id && "tally-stamp",
+                )}
+              >
+                {at && <Check className="size-3" strokeWidth={3} />}
+              </span>
+              <span className="sr-only">Posted on </span>
+              {platform.label}
+              {at && (
+                <span className="text-muted-foreground tabular font-normal">
+                  {shortDate(at)}
+                </span>
+              )}
+            </button>
           );
         })}
       </div>
-
-      <p
-        aria-live="polite"
-        className={cn(
-          "flex min-h-5 items-center gap-1.5 text-xs",
-          state === "error" ? "text-destructive" : "text-muted-foreground",
-        )}
-      >
-        {state === "saving" && "Saving…"}
-        {state === "saved" && (
-          <>
-            <Check className="text-foreground size-3.5" aria-hidden />
-            Saved
-          </>
-        )}
-        {state === "error" && (
-          <>
-            Couldn&apos;t save.
-            <button
-              type="button"
-              onClick={retry}
-              className="text-foreground inline-flex items-center gap-1 font-medium underline underline-offset-2"
-            >
-              <RotateCw className="size-3" aria-hidden />
-              Try again
-            </button>
-          </>
-        )}
-      </p>
     </section>
+  );
+}
+
+function Empty({ children }: { children: ReactNode }) {
+  return <span className="text-muted-foreground italic">{children}</span>;
+}
+
+/** Where Instagram folds a Reels caption to "more". */
+function FoldMark() {
+  return (
+    <span
+      aria-hidden
+      className="bg-tally mx-0.5 inline-block h-[1.1em] w-[2px] translate-y-[0.15em] rounded-full"
+    />
+  );
+}
+
+/**
+ * One block of post text as it will read once pasted, with its Copy button. A click on the
+ * text (or Enter on it) opens its editor in the same place; Done, Escape or moving focus
+ * out of the block closes it.
+ */
+function PreviewBlock({
+  label,
+  what,
+  copyLabel,
+  copyNote,
+  text,
+  copied,
+  onCopy,
+  editable,
+  editing,
+  onEdit,
+  onDone,
+  editor,
+  foot,
+  children,
+}: {
+  label: string;
+  /** What the block holds, for screen readers ("Edit the title"). */
+  what: string;
+  copyLabel: string;
+  /** Read after the button's label by screen readers ("Copy text" → "…: description and caption"). */
+  copyNote?: string;
+  text: string;
+  copied: boolean;
+  onCopy: () => void;
+  editable: boolean;
+  editing: boolean;
+  onEdit: () => void;
+  onDone: () => void;
+  editor: ReactNode;
+  foot?: ReactNode;
+  children: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
+  /** Closed with Done or Escape: focus goes back to the text it edited. */
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (editing || !refocus.current) return;
+    refocus.current = false;
+    preview.current?.focus({ preventScroll: true });
+  }, [editing]);
+  const close = () => {
+    refocus.current = true;
+    onDone();
+  };
+
+  return (
+    <div
+      ref={box}
+      role="group"
+      aria-label={label}
+      className={cn(
+        "rounded-lg border transition-colors duration-[var(--motion-exit)]",
+        editing ? "border-ring/60 bg-muted/40" : "bg-muted/25",
+      )}
+      onBlur={(event) => {
+        if (editing && !box.current?.contains(event.relatedTarget)) onDone();
+      }}
+      onKeyDown={(event) => {
+        if (editing && event.key === "Escape") {
+          event.preventDefault(); // the viewer stays open
+          close();
+        }
+      }}
+    >
+      <div className="flex items-center justify-between gap-2 py-1.5 pr-1.5 pl-3">
+        <p className="min-w-0 text-xs font-medium">{label}</p>
+        {editing ? (
+          <button
+            type="button"
+            onClick={close}
+            className="bg-foreground text-background press inline-flex h-8 shrink-0 items-center rounded-lg px-3 text-xs font-medium pointer-coarse:h-11"
+          >
+            Done
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={!text}
+            onClick={onCopy}
+            className={cn(
+              "press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors duration-[var(--motion-exit)] disabled:opacity-40 pointer-coarse:h-11",
+              copied
+                ? "bg-tally-soft text-foreground"
+                : "bg-background hover:bg-accent border",
+            )}
+          >
+            {copied ? (
+              <Check className="pop-in size-3.5" aria-hidden />
+            ) : (
+              <Copy className="size-3.5" aria-hidden />
+            )}
+            {copied ? "Copied" : copyLabel}
+            {copyNote && !copied && (
+              <span className="sr-only">: {copyNote}</span>
+            )}
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <div className="space-y-3 px-3 pb-3">{editor}</div>
+      ) : (
+        <div
+          ref={preview}
+          role={editable ? "button" : undefined}
+          tabIndex={editable ? 0 : undefined}
+          title={editable ? "Click to edit" : undefined}
+          onClick={editable ? onEdit : undefined}
+          onKeyDown={
+            editable
+              ? (event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onEdit();
+                  }
+                }
+              : undefined
+          }
+          className={cn(
+            "group relative space-y-2 rounded-b-lg px-3 pb-3 text-sm leading-relaxed outline-none",
+            editable &&
+              "hover:bg-accent/50 focus-visible:ring-ring cursor-text transition-colors duration-[var(--motion-exit)] focus-visible:ring-2",
+          )}
+        >
+          {editable && <span className="sr-only">Edit the {what}: </span>}
+          {children}
+          {foot}
+          {editable && (
+            <Pencil
+              aria-hidden
+              className="text-muted-foreground absolute right-2.5 bottom-2.5 size-3.5 opacity-0 transition-opacity duration-[var(--motion-exit)] group-hover:opacity-100 group-focus-visible:opacity-100"
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const field =
+  "bg-background focus-visible:ring-ring w-full rounded-lg border px-3 py-2 text-sm leading-snug outline-none focus-visible:ring-2";
+
+function TitleEditor({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="text-muted-foreground text-xs">
+          Shorts title
+        </label>
+        <span className="text-muted-foreground tabular text-xs">
+          {value.length}/{POST_LIMITS.title}
+        </span>
+      </div>
+      <input
+        id={id}
+        type="text"
+        autoFocus
+        value={value}
+        maxLength={POST_LIMITS.title}
+        placeholder="What the clip is about, in a few words"
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+        className={cn(field, "h-9 font-medium pointer-coarse:h-11")}
+      />
+    </div>
+  );
+}
+
+/** The parts of the text under the title: caption, credit line, hashtags. */
+function BodyEditor({ id, api }: { id: string; api: PostDraftApi }) {
+  const { draft, edit } = api;
+  const rows: {
+    key: "caption" | "credit" | "hashtags";
+    label: string;
+    placeholder: string;
+  }[] = [
+    {
+      key: "caption",
+      label: "Caption",
+      placeholder: "The hook first, then a question",
+    },
+    {
+      key: "credit",
+      label: "Credit",
+      placeholder: "Clip from <show>, full episode: <link>",
+    },
+    { key: "hashtags", label: "Hashtags", placeholder: "#podcast #startups" },
+  ];
+  return rows.map((row) => {
+    const inputId = `${id}-${row.key}`;
+    return (
+      <div key={row.key} className="space-y-1">
+        <label htmlFor={inputId} className="text-muted-foreground text-xs">
+          {row.label}
+        </label>
+        {row.key === "caption" ? (
+          <textarea
+            id={inputId}
+            autoFocus
+            value={draft.caption}
+            rows={4}
+            maxLength={POST_LIMITS.caption}
+            placeholder={row.placeholder}
+            onChange={(e) => edit("caption", e.target.value)}
+            className={cn(field, "field-sizing-content min-h-24 resize-y")}
+          />
+        ) : (
+          <input
+            id={inputId}
+            type="text"
+            value={draft[row.key]}
+            maxLength={POST_LIMITS.credit}
+            placeholder={row.placeholder}
+            onChange={(e) => edit(row.key, e.target.value)}
+            onBlur={() => row.key === "hashtags" && api.leave("hashtags")}
+            className={cn(field, "h-9 pointer-coarse:h-11")}
+          />
+        )}
+      </div>
+    );
+  });
+}
+
+function SaveState({
+  state,
+  retry,
+}: {
+  state: PostDraftApi["state"];
+  retry: () => void;
+}) {
+  return (
+    <p
+      aria-live="polite"
+      className={cn(
+        "flex min-h-5 items-center gap-1.5 text-xs",
+        state === "error" ? "text-destructive" : "text-muted-foreground",
+      )}
+    >
+      {state === "saving" && "Saving…"}
+      {state === "saved" && (
+        <>
+          <Check className="text-foreground size-3.5" aria-hidden />
+          Saved
+        </>
+      )}
+      {state === "error" && (
+        <>
+          Couldn&apos;t save.
+          <button
+            type="button"
+            onClick={retry}
+            className="text-foreground inline-flex items-center gap-1 font-medium underline underline-offset-2"
+          >
+            <RotateCw className="size-3" aria-hidden />
+            Try again
+          </button>
+        </>
+      )}
+    </p>
   );
 }
 
