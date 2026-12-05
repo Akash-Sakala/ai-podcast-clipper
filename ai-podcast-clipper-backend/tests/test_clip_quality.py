@@ -245,7 +245,7 @@ def test_judge_failure_falls_back_to_proposal_scores():
     assert report["judge"]["droppedTooLong"] == 1
 
 
-@pytest.mark.parametrize("n_sentences", [300, 900])   # ~32 min (1 window) and ~95 min (several)
+@pytest.mark.parametrize("n_sentences", [120, 900])   # ~13 min (1 window) and ~95 min (several)
 def test_exactly_windows_plus_one_calls(n_sentences):
     words = make_words_long(n_sentences)
     windows = len(moments.split_windows(moments.build_lines(words)))
@@ -264,7 +264,7 @@ def test_exactly_windows_plus_one_calls(n_sentences):
 
     run(words, generate, max_clips=3)
     assert len(calls) == windows + 1 and sum(c.startswith("Candidates") for c in calls) == 1
-    assert (windows == 1) == (n_sentences == 300)
+    assert (windows == 1) == (n_sentences == 120)
     assert rank_moments.plan(words)["calls"] == windows + 1
 
 
@@ -351,7 +351,7 @@ def make_job(tmp_path, words, old):
 
 
 def test_compare_dry_run_counts_calls(tmp_path, monkeypatch, capsys):
-    short = make_job(tmp_path, make_words_long(300), [])
+    short = make_job(tmp_path, make_words_long(120), [])
     long_dir = tmp_path / "data" / "jobs" / "long"
     long_dir.mkdir()
     (long_dir / "transcript.json").write_text(json.dumps(make_words_long(900)), encoding="utf-8")

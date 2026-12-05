@@ -80,6 +80,13 @@ MIN_CLIPS = int(_env_float("MIN_CLIPS", 3))
 DEFAULT_GEMINI_MODELS = "gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite"
 GEMINI_MODELS = [m.strip() for m in (os.environ.get("GEMINI_MODELS") or DEFAULT_GEMINI_MODELS).split(",")
                  if m.strip()]
+# The model that reads the whole transcript and proposes moments: 70-80% of a run's tokens.
+# Flash-Lite costs a fifth of Flash's input price from 2027-01-01 (Flash doubles then); the
+# judge, which re-reads every final clip and fixes its start and end, and the post text stay
+# on GEMINI_MODELS. A failing propose model falls back down GEMINI_MODELS. Set it to the
+# ranking model's ID (gemini-3.8-flash) to propose with Flash again.
+DEFAULT_PROPOSE_MODEL = "gemini-3.5-flash-lite"
+GEMINI_PROPOSE_MODEL = (os.environ.get("GEMINI_PROPOSE_MODEL") or DEFAULT_PROPOSE_MODEL).strip()
 # Extra attempts on the same model when it answers 500/502/503 ("busy"). A stall or a
 # used-up quota (429) moves to the next model without one (see classify_error).
 GEMINI_BUSY_RETRIES = max(0, int(_env_float("GEMINI_BUSY_RETRIES", 1)))
@@ -117,8 +124,13 @@ def model_chain(primary: str | None) -> list[str]:
 # Clips a little shorter than MIN_CLIP_S are kept rather than thrown away.
 MIN_CLIP_TOLERANCE_S = 25.0
 
-SINGLE_WINDOW_MAX_S = 45 * 60   # one Gemini call up to 45 minutes of video
-WINDOW_S = 30 * 60
+# Proposals come from 15-minute pieces of the transcript, 2 minutes overlapping, read in
+# parallel (4 at a time). Measured 2026-12-05 on three December videos (43-71 min of talk):
+# Flash-Lite on 15-minute pieces gave the Flash judge 15-17 candidates instead of 8-15 and
+# its final five scored 81-82 on average against Flash's 81 (Flash-Lite on 45-minute pieces:
+# 76-78), in the same ~20 s, for 25-50% less from 2027-01-01.
+SINGLE_WINDOW_MAX_S = 15 * 60   # one Gemini call up to 15 minutes of video
+WINDOW_S = 15 * 60
 WINDOW_OVERLAP_S = 2 * 60
 
 # Weighted score (0-100) computed in code for transparent, stable ranking. Six rubric
@@ -211,10 +223,13 @@ def format_lines(lines: list[dict]) -> str:
     return "\n".join(f"[{l['start']:.1f}-{l['end']:.1f}] {l['text']}" for l in lines)
 
 
-def split_windows(lines: list[dict], window_s: float = WINDOW_S, overlap_s: float = WINDOW_OVERLAP_S,
-                  single_max_s: float = SINGLE_WINDOW_MAX_S) -> list[list[dict]]:
+def split_windows(lines: list[dict], window_s: float | None = None, overlap_s: float | None = None,
+                  single_max_s: float | None = None) -> list[list[dict]]:
     if not lines:
         return []
+    window_s = WINDOW_S if window_s is None else window_s
+    overlap_s = WINDOW_OVERLAP_S if overlap_s is None else overlap_s
+    single_max_s = SINGLE_WINDOW_MAX_S if single_max_s is None else single_max_s
     total = lines[-1]["end"] - lines[0]["start"]
     if total <= single_max_s:
         return [lines]
@@ -1123,6 +1138,7 @@ class _Ranking:
     """What every stage of one select_moments call shares."""
     client: object
     model: str
+    propose_model: str
     context: dict | None
     min_s: float
     max_s: float
@@ -1140,17 +1156,19 @@ class _Ranking:
 
 def select_moments(words: list[dict], max_clips: int, client, model: str, context: dict | None = None,
                    min_s: float | None = None, max_s: float | None = None, generate=_generate_json,
-                   log=print, report: dict | None = None, min_clips: int | None = None) -> list[dict]:
+                   log=print, report: dict | None = None, min_clips: int | None = None,
+                   propose_model: str | None = None) -> list[dict]:
     """Return up to `max_clips` ranked, non-overlapping moments (best first).
 
-    Stages: propose (one Gemini call per window, one window up to 45 min) -> sort the
+    Stages: propose (one Gemini call per 15-minute window, GEMINI_PROPOSE_MODEL) -> sort the
     proposals (SponsorBlock, too long, near-duplicates) -> cut uncovered replay hotspots in
     code -> judge (one call over the shortlist) -> blend with the audience score and pick
     the top -> fill from the transcript. Never returns fewer than `min_clips` (MIN_CLIPS,
     default 3) when the video is long enough: missing slots are filled from the transcript
     and marked source="fallback". `report` (a dict) receives counts and any Gemini errors.
     context["replay"] (replay.ranking_context) adds the Most replayed hotspots, the
-    audience score and the SponsorBlock ranges to leave out.
+    audience score and the SponsorBlock ranges to leave out. The proposals come from
+    `propose_model` (default GEMINI_PROPOSE_MODEL); the judge uses `model`.
     """
     import time
 
@@ -1166,7 +1184,8 @@ def select_moments(words: list[dict], max_clips: int, client, model: str, contex
     replay_context = (context or {}).get("replay") or None
     hotspots = build_hotspots(replay_context)
     skips = (replay_context or {}).get("skips") or []
-    run = _Ranking(client=client, model=model, context=context,
+    run = _Ranking(client=client, model=model, propose_model=propose_model or GEMINI_PROPOSE_MODEL or model,
+                   context=context,
                    min_s=MIN_CLIP_S if min_s is None else min_s, max_s=MAX_CLIP_S if max_s is None else max_s,
                    grace_s=CLIP_GRACE_S, generate=generate, report=report, log=log, lines=build_lines(words),
                    replay_context=replay_context, hotspots=hotspots, skips=skips,
@@ -1205,22 +1224,30 @@ def _propose(run: _Ranking, max_clips: int) -> list[dict]:
     # 8 candidates for a 5-clip job: enough to choose from, ~20% less output than 10.
     per_window = max(8, max_clips + 3) if len(windows) == 1 else max(5, max_clips)
     run.log(f"Moment selection: {len(run.lines)} lines, {len(windows)} window(s), "
-            f"{per_window} candidates per window, model {run.model}, score profile {SCORE_PROFILE}"
+            f"{per_window} candidates per window, model {run.propose_model} (judge {run.model}), "
+            f"score profile {SCORE_PROFILE}"
             + (f", {len(run.hotspots)} replay hotspot(s)" if run.hotspots else "")
             + (f", {len(run.skips)} SponsorBlock range(s) left out" if run.skips else ""))
 
     def one(window):
         spots = [h for h in run.hotspots if window[0]["start"] <= h["center"] <= window[-1]["end"]]
         try:
-            return propose_candidates(run.client, run.model, window, max(per_window, len(spots) + 3), run.context,
-                                      run.min_s, run.max_s, run.generate, run.report, run.log, hotspots=spots,
-                                      skips=run.skips, grace_s=run.grace_s)
+            return propose_candidates(run.client, run.propose_model, window, max(per_window, len(spots) + 3),
+                                      run.context, run.min_s, run.max_s, run.generate, run.report, run.log,
+                                      hotspots=spots, skips=run.skips, grace_s=run.grace_s)
         except Exception as exc:  # noqa: BLE001 - one failed window must not lose the others
             run.log(f"Window {window[0]['start']:.0f}-{window[-1]['end']:.0f}s failed: {exc!r}")
             return []
 
+    first = len(run.report.get("usage") or [])
     with ThreadPoolExecutor(max_workers=min(4, len(windows))) as pool:
-        return [dict(c, source="gemini") for batch in pool.map(one, windows) for c in batch]
+        found = [dict(c, source="gemini") for batch in pool.map(one, windows) for c in batch]
+    # The model(s) that actually answered (a fallback shows here), for the job's Info panel.
+    served = sorted({u.get("served") or u.get("model") for u in (run.report.get("usage") or [])[first:]
+                     if u.get("ok") and (u.get("served") or u.get("model"))})
+    if served:
+        run.report["proposedBy"] = ", ".join(served)
+    return found
 
 
 def _sort_proposals(run: _Ranking, candidates: list[dict]) -> tuple[list[dict], list[dict]]:

@@ -15,6 +15,9 @@ from test_pipeline import make_words  # noqa: E402
 import jobstore  # noqa: E402
 import maintenance  # noqa: E402
 import moments  # noqa: E402
+
+# The fake Gemini here answers once per video: one proposal call, as before 15-minute pieces.
+pytestmark = pytest.mark.usefixtures("one_window")
 import pipeline  # noqa: E402
 import replay  # noqa: E402
 import settings  # noqa: E402

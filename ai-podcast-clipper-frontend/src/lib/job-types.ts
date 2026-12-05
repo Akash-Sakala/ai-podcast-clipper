@@ -309,6 +309,8 @@ export type JobReplay = {
 export type JobRanking = {
   model?: string;
   modelUsed?: string;
+  /** The model(s) that proposed the moments, when not the judge's (GEMINI_PROPOSE_MODEL). */
+  proposedBy?: string;
   returned?: number;
   valid?: number;
   fallback?: number;

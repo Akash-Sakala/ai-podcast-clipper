@@ -267,6 +267,7 @@ def test_gemini_error_is_reported_and_filled():
     assert len(chosen) == 5 and report["fallback"] == 5
 
 
+@pytest.mark.usefixtures("one_window")
 def test_partial_gemini_answer_keeps_gemini_first():
     words = make_words(300)
     lines = moments.build_lines(words)
