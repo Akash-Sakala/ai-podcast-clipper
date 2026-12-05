@@ -1,9 +1,9 @@
 import type { ClipRange, SnapMode } from "./job-types";
 
 /**
- * The light editor's snapping rules, pure (no frontend test runner: keep them small and
- * check them by hand in the browser). A clip starts where a sentence (or, in word mode, a
- * word) starts and ends where one ends; the runner pads it again (editor.py).
+ * The light editor's snapping rules, pure (tests/snap.test.ts). A clip starts where a
+ * sentence (or, in word mode, a word) starts and ends where one ends; the runner pads it
+ * again (editor.py).
  */
 
 /** Where things start and end, each list sorted ascending. */

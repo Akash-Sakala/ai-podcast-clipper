@@ -139,7 +139,7 @@ python -m pytest tests -q          # offline; torch tests skip without torch
 ruff check .
 
 cd ..\ai-podcast-clipper-frontend
-npx tsc --noEmit; npm run lint; npm run format:check; npm run build
+npx tsc --noEmit; npm run lint; npm run format:check; npm test; npm run build
 ```
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs both on every push. The backend's modules sit flat on purpose (Modal bundles them by name); developer tools live in `ai-podcast-clipper-backend/tools/`. What changed from the original project: [CHANGES.md](CHANGES.md). An editable version of the diagram: [docs/architecture.excalidraw](docs/architecture.excalidraw) (open it at [excalidraw.com](https://excalidraw.com)).
