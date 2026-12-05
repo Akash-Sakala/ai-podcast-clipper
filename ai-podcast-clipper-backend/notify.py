@@ -193,8 +193,8 @@ def failure_text(data: dict) -> str:
     error = str(data.get("error") or "").lower()
     if "stopped unexpectedly" in error:
         return "The run stopped unexpectedly."
-    if "sign in" in error or "bot" in error:
-        return "YouTube asked to confirm you're not a bot."
+    if "sign in" in error or "not a bot" in error:
+        return "YouTube asked to confirm this computer isn't a bot. Try again in a few minutes."
     if "modal deploy" in error:
         return "The Modal app needs a new deploy."
     return FAILED_AT.get(str(data.get("failedStage") or ""), "Something went wrong while processing.")

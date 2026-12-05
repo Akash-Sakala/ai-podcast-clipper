@@ -62,12 +62,20 @@ def test_blocked_errors_are_recognised():
     assert not downloader.is_blocked(None)
 
 
+class Calls(list):
+    """The options of every yt-dlp call, and `how` each one got the video: "extract" (asked
+    YouTube) or "reuse" (downloaded from info it was given)."""
+    how: list
+
+
 def fake_yt_dlp(monkeypatch, outcomes):
-    """yt_dlp stand-in: each extract_info call takes the next outcome (an error message or "ok")."""
+    """yt_dlp stand-in: each extract_info or process_ie_result call takes the next outcome
+    (an error message or "ok")."""
     class DownloadError(Exception):
         pass
 
-    calls = []
+    calls = Calls()
+    calls.how = []
 
     class YoutubeDL:
         def __init__(self, options):
@@ -79,7 +87,18 @@ def fake_yt_dlp(monkeypatch, outcomes):
         def __exit__(self, *exc):
             return False
 
+        @staticmethod
+        def sanitize_info(info, remove_private_keys=False):
+            return {k: v for k, v in info.items() if not (remove_private_keys and k.startswith("_"))}
+
+        def process_ie_result(self, info, download):
+            assert "_private" not in info
+            calls.how.append("reuse")
+            return self.extract_info(None, download)
+
         def extract_info(self, url, download):
+            if url is not None:
+                calls.how.append("extract")
             calls.append(self.options)
             outcome = outcomes[len(calls) - 1]
             out = pathlib.Path(self.options["outtmpl"].replace("%(ext)s", "mp4"))
@@ -368,11 +387,49 @@ def test_waiting_for_modal_gives_up_after_a_long_outage(tmp_path, monkeypatch):
     assert now[0] > cloud.MODAL_OUTAGE_S
 
 
-def test_download_gives_up_at_once_when_blocked(tmp_path, monkeypatch):
-    calls, error = fake_yt_dlp(monkeypatch, ["Sign in to confirm you're not a bot", "ok"])
-    with pytest.raises(error):
-        downloader.download("https://youtu.be/x", tmp_path, sleep=lambda s: None)
+BOT = "ERROR: [youtube] x: Sign in to confirm you’re not a bot. This helps protect our community."
+
+
+def test_a_bot_check_waits_a_minute_and_asks_once_more(tmp_path, monkeypatch):
+    calls, _ = fake_yt_dlp(monkeypatch, [BOT, "ok"])
+    waits, told = [], []
+    info = downloader.download("https://youtu.be/x", tmp_path, sleep=waits.append,
+                               on_blocked=lambda s, exc: told.append(s), on_retry=lambda *a: told.append(a))
+    assert len(calls) == 2 and waits == [downloader.BLOCKED_WAIT_S] == told == [60.0]
+    assert info["title"] == "A talk" and (tmp_path / "input.mp4").read_bytes() == b"video"
+
+
+def test_a_second_bot_check_gives_up(tmp_path, monkeypatch):
+    calls, error = fake_yt_dlp(monkeypatch, [BOT, BOT, "ok"])
+    waits = []
+    with pytest.raises(error, match="not a bot"):
+        downloader.download("https://youtu.be/x", tmp_path, sleep=waits.append)
+    assert len(calls) == 2 and waits == [60.0]
+    calls, error = fake_yt_dlp(monkeypatch, [BOT, "ok"])
+    with pytest.raises(error):                                # no wait asked for: at once, as before
+        downloader.download("https://youtu.be/x", tmp_path, sleep=waits.append, blocked_wait=0)
     assert len(calls) == 1
+
+
+def test_a_bot_check_does_not_use_up_the_attempts(tmp_path, monkeypatch):
+    calls, _ = fake_yt_dlp(monkeypatch, ["HTTP Error 403: Forbidden", BOT, "HTTP Error 403: Forbidden", "ok"])
+    waits = []
+    downloader.download("https://youtu.be/x", tmp_path, attempts=3, sleep=waits.append)
+    assert len(calls) == 4 and waits == [10, 60.0, 20]
+
+
+def test_the_audio_downloads_info_is_used_without_asking_youtube_again(tmp_path, monkeypatch):
+    """The 2026-12-05 failure: the audio's request passed, the video's own request one
+    second later got "confirm you're not a bot". Now the video comes from the audio's info."""
+    calls, _ = fake_yt_dlp(monkeypatch, ["ok"])
+    downloader.download("https://youtu.be/x", tmp_path, info={"id": "x", "_private": 1}, audio_format="140")
+    assert calls.how == ["reuse"] and calls[0]["format"].startswith("bv*[vcodec^=avc1][height<=1080]+140/")
+
+
+def test_a_failed_download_from_the_info_asks_youtube_for_fresh_urls(tmp_path, monkeypatch):
+    calls, _ = fake_yt_dlp(monkeypatch, ["HTTP Error 403: Forbidden", "ok"])
+    downloader.download("https://youtu.be/x", tmp_path, info={"id": "x"}, sleep=lambda s: None)
+    assert calls.how == ["reuse", "extract"]
 
 
 # --------------------------------------------------------------------------- #
@@ -454,6 +511,35 @@ def test_failed_download_keeps_its_partial_file_for_try_again(tmp_path, monkeypa
     assert all(c["source_address"] == "0.0.0.0" for c in calls)
     assert (tmp_path / "downloads" / job_dir.name / "input.part").exists()   # Try again resumes it
     assert not list(job_dir.glob("input.*"))
+
+
+def test_the_video_download_gets_the_audios_info_and_its_waits_hear_a_stop(tmp_path, monkeypatch, capsys):
+    job = jobstore.Job(make_job(tmp_path))
+    monkeypatch.setattr(youtube, "DOWNLOADS_DIR", tmp_path / "downloads")
+    monkeypatch.setitem(sys.modules, "imageio_ffmpeg", types.SimpleNamespace(get_ffmpeg_exe=lambda: "ffmpeg"))
+    monkeypatch.setattr(youtube.time, "sleep", lambda s: None)
+    seen = {}
+
+    def download(url, folder, **kwargs):
+        seen.update(kwargs)
+        kwargs["on_blocked"](60.0, RuntimeError("not a bot"))
+        kwargs["sleep"](60.0)                     # the wait before asking once more
+
+    class Stop(Exception):
+        pass
+
+    def progress(fraction):
+        seen.setdefault("reports", []).append(fraction)
+        if len(seen["reports"]) == 3:
+            raise Stop()
+
+    monkeypatch.setattr(downloader, "download", download)
+    with pytest.raises(Stop):
+        youtube.download_youtube(job, on_progress=progress, audio_format="140", update_status=False,
+                                 info={"id": "x"})
+    assert seen["info"] == {"id": "x"} and seen["audio_format"] == "140" and seen["reports"] == [0.0] * 3
+    assert "asking once more in 60s" in capsys.readouterr().out
+    assert "not a bot" not in str(read(job.dir).get("message"))   # phase 1's message stays
 
 
 def test_old_download_folders_are_cleared(tmp_path, monkeypatch):

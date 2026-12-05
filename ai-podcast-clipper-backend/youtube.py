@@ -112,11 +112,13 @@ def clear_old_downloads(now: float | None = None) -> None:
 
 
 def download_youtube(job: Job, attempts: int = 3, on_progress=None, audio_format: str | None = None,
-                     update_status: bool = True) -> pathlib.Path:
+                     update_status: bool = True, info: dict | None = None) -> pathlib.Path:
     """Download the YouTube video into its temp folder; returns the path of input.mp4.
     A partial file from an earlier attempt or run is resumed (and a complete one is used
     as it is). on_progress(fraction) replaces the "downloading" progress (it may raise to
-    stop the download; the partial file stays). audio_format: see downloader.pinned_format.
+    stop the download; the partial file stays, and it is also called during the waits
+    between attempts). audio_format: see downloader.pinned_format. info: yt-dlp's info from
+    the audio download (download_youtube_audio), so YouTube is not asked about the video twice.
     A video kept from an earlier run (videostore.py) is returned as it is: no download.
     Callers must never delete or move that file (videostore.holds)."""
     kept = videostore.use(job)
@@ -135,9 +137,10 @@ def download_youtube(job: Job, attempts: int = 3, on_progress=None, audio_format
     resumed = sum(p.stat().st_size for p in folder.glob("input.*.part")) / 1024 / 1024 if folder.is_dir() else 0
     log(f"Downloading {url}" + (f" (resuming {resumed:.0f} MB)" if resumed >= 1 else ""))
     cookies = youtube_cookies()
-    last = [0.0]
+    last = [0.0, 0.0]                 # when progress was last reported, and the share done
 
     def progress(fraction: float) -> None:
+        last[1] = fraction
         if time.time() - last[0] >= 1.5:
             last[0] = time.time()
             if on_progress is not None:
@@ -145,15 +148,31 @@ def download_youtube(job: Job, attempts: int = 3, on_progress=None, audio_format
             else:
                 set_progress(job, "downloading", fraction=round(fraction, 3))
 
+    def pause(seconds: float) -> None:
+        """A wait between attempts that still hears a stop (on_progress raises it)."""
+        left = seconds
+        while left > 0:
+            time.sleep(min(1.0, left))
+            left -= 1.0
+            if on_progress is not None:
+                on_progress(round(last[1], 3))
+
     def retry(attempt: int, total: int, exc: Exception) -> None:
         log(f"Download attempt {attempt} failed ({exc}); resuming in {10 * attempt}s")
         job.update(message=f"Downloading from YouTube (retry {attempt}/{total - 1})")
 
+    def blocked(seconds: float, exc: Exception) -> None:
+        log(f"YouTube asked to confirm this computer is not a bot; asking once more in {seconds:.0f}s")
+        if update_status:
+            job.update(message="YouTube asked to confirm this is not a bot: trying again in a minute")
+
+    if info is not None:
+        log("Using the video's details from the audio download: YouTube is not asked again")
     try:
         info = downloader.download(url, folder, attempts=attempts, ffmpeg_location=imageio_ffmpeg.get_ffmpeg_exe(),
                                    cookies_browser=cookies["browser"], cookies_file=cookies["file"],
-                                   on_progress=progress, on_retry=retry, ipv4=settings.YOUTUBE_IPV4,
-                                   audio_format=audio_format)
+                                   on_progress=progress, on_retry=retry, on_blocked=blocked, sleep=pause,
+                                   ipv4=settings.YOUTUBE_IPV4, audio_format=audio_format, info=info)
     except Exception as exc:
         note_player_trouble(job, None, failure=str(exc))
         raise
@@ -168,9 +187,10 @@ def download_youtube(job: Job, attempts: int = 3, on_progress=None, audio_format
     return folder / "input.mp4"
 
 
-def download_youtube_audio(job: Job, on_progress=None) -> tuple[pathlib.Path, str]:
+def download_youtube_audio(job: Job, on_progress=None) -> tuple[pathlib.Path, str, dict]:
     """Download only the audio the video download will merge in (see downloader.download_audio)
-    into <temp folder>/audio-download; returns (file, format id). The title shows up at once."""
+    into <temp folder>/audio-download; returns (file, format id, yt-dlp's info, for
+    download_youtube). The title shows up at once."""
     import imageio_ffmpeg
 
     folder = download_folder(job) / "audio-download"
@@ -188,7 +208,7 @@ def download_youtube_audio(job: Job, on_progress=None) -> tuple[pathlib.Path, st
         raise
     apply_meta(job, downloader.video_meta(info))
     log(f"Downloaded the audio (format {format_id}, {path.stat().st_size / 1024 / 1024:.1f} MB)")
-    return path, format_id
+    return path, format_id, info
 
 
 def note_player_trouble(job: Job, info: dict | None, failure: str | None = None) -> None:

@@ -109,8 +109,8 @@ class VideoDownload:
     partial file stays, so Try again resumes it) when cancel() is called or the watched
     cloud call fails or finds nothing to render. wait() hands its outcome to the main thread."""
 
-    def __init__(self, job: Job, audio_format: str | None, timings: dict):
-        self.job, self.audio_format, self.timings = job, audio_format, timings
+    def __init__(self, job: Job, audio_format: str | None, timings: dict, info: dict | None = None):
+        self.job, self.audio_format, self.timings, self.info = job, audio_format, timings, info
         self.fraction: float | None = None
         self.cloud: BackgroundCall | None = None
         self.board: Board | None = None
@@ -144,7 +144,7 @@ class VideoDownload:
         started = time.time()
         try:
             self.video = download_youtube(self.job, on_progress=self._progress, audio_format=self.audio_format,
-                                          update_status=False)
+                                          update_status=False, info=self.info)
         except StopVideoDownload:
             log("Stopped the video download: it is not needed")
         except Exception as exc:  # noqa: BLE001 - raised by the run once phase 1 has finished
@@ -191,7 +191,7 @@ def local_upload(job: Job):
 def audio_on_modal(job: Job, volume, timings: dict, start_video=None) -> tuple[str, str | None] | None:
     """Put the video's audio on the volume: (its name there, the YouTube audio format id),
     or None (with the reason in runner.log) when it can't be had on its own.
-    start_video(format id) is called once a YouTube video's audio stream is on the laptop
+    start_video(format id, yt-dlp's info) is called once a YouTube video's audio stream is on the laptop
     and returns the VideoDownload it started: the video then downloads while the audio is
     prepared and uploaded, and the upload's progress carries its share as "download"."""
     started = time.time()
@@ -202,9 +202,9 @@ def audio_on_modal(job: Job, volume, timings: dict, start_video=None) -> tuple[s
     try:
         video = None
         if upload is None:
-            source, format_id = download_youtube_audio(job)
+            source, format_id, info = download_youtube_audio(job)
             if start_video is not None:
-                video = start_video(format_id)
+                video = start_video(format_id, info)
         else:
             source, format_id = upload, None
         audio = cutter.extract_audio(source, folder)
@@ -425,8 +425,8 @@ def process_on_modal(job: Job, max_clips: int, mode: str, timings: dict, saver=N
     media, audio_format = None, None
     early: list[VideoDownload] = []      # the video download started during the audio upload, if any
 
-    def start_video(format_id: str | None) -> VideoDownload:
-        early.append(VideoDownload(job, format_id, timings).start())
+    def start_video(format_id: str | None, info: dict | None = None) -> VideoDownload:
+        early.append(VideoDownload(job, format_id, timings, info).start())
         return early[0]
 
     try:

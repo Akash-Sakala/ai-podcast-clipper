@@ -127,7 +127,7 @@ Stopping the app does not stop a running video; the app catches up when you star
 ## Limitations
 
 - English only. Needs a Modal account and a Gemini key.
-- YouTube sometimes asks to confirm you're not a bot: set up [cookies](docs/advanced.md#youtube-cookies).
+- YouTube sometimes asks to confirm you're not a bot. The runner asks again a minute later; if the run still fails, **Try again** a few minutes later. If it keeps happening, set up [cookies](docs/advanced.md#youtube-cookies).
 - Videos that are not H.264 MP4/MOV with one AAC track upload whole in phase 2 (slower, same result).
 - SponsorBlock data is non-commercial (CC BY-NC-SA 4.0); turn it off for commercial use.
 - Tested end to end on Windows with Modal: YouTube videos, uploaded MP4s, re-ranks and the recovery paths.
