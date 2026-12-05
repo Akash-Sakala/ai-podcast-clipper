@@ -739,9 +739,20 @@ function ClipViewer({
             />
           </div>
           {detail && (
-            <div className="border-t pt-4">
-              <ScoreDetails detail={detail} weight={replayWeight} />
-            </div>
+            // Why Gemini picked it, folded: read now and then, the post text every time.
+            // It stays open or closed from clip to clip.
+            <details className="group border-t pt-2">
+              <summary className="hover:text-foreground text-muted-foreground group-open:text-foreground flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-md text-sm font-semibold transition-colors duration-[var(--motion-exit)] pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+                Why this clip
+                <ChevronDown
+                  className="size-4 group-open:rotate-180"
+                  aria-hidden
+                />
+              </summary>
+              <div className="pt-2 pb-1">
+                <ScoreDetails detail={detail} weight={replayWeight} />
+              </div>
+            </details>
           )}
         </>
       )}
