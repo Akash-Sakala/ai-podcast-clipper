@@ -99,6 +99,39 @@ function finishedRunOf(job: Job): FinishedRun | null {
   return { ...result, seconds: typeof total === "number" ? total : null };
 }
 
+/** The reveal's beats (ms): the first card lands after START, each next one STEP later. */
+const REVEAL = { start: 120, step: 60, land: 200, ring: 1400 };
+
+/**
+ * Clip sets this tab has shown already: Back to a page Next.js keeps in its cache never
+ * plays a reveal twice (the server's record covers new loads).
+ */
+const shownHere = new Set<string>();
+
+/**
+ * The banner over a revealed set: "5 clips ready in 7 min 31 s", from the run that made
+ * it (the job's own mode and timings may belong to a later run).
+ */
+function revealRunOf(job: Job): FinishedRun {
+  const run = [...(job.runs ?? [])]
+    .reverse()
+    .find((r) => r.status === "done" && r.mode !== "post");
+  const total = run?.timings?.total;
+  return {
+    clips: job.clips.length,
+    fresh: false,
+    seconds: typeof total === "number" ? total : null,
+  };
+}
+
+/** The best clip of the set (rank 1), for Watch #1. */
+function firstClip(job: Job): string | null {
+  const best = job.clipDetails?.find(
+    (d) => d.rank === 1 && job.clips.includes(d.name),
+  );
+  return best?.name ?? job.clips[0] ?? null;
+}
+
 /** The toast for a run that just ended, in the same words as its banner. */
 function toastRunEnd(job: Job) {
   const id = `finished-${job.id}`;
@@ -141,6 +174,7 @@ export function VideoPage({
   currency = "usd",
   rate = null,
   clipEditor = false,
+  reveal = false,
 }: {
   initialJob: Job;
   /** Server time the job was read at (see lib/job-sync.ts). */
@@ -149,6 +183,8 @@ export function VideoPage({
   rate?: number | null;
   /** Settings > Clip editor: the viewer's Edit tab. */
   clipEditor?: boolean;
+  /** The first look at this finished set (lib/reveal.ts): play the clips-ready reveal. */
+  reveal?: boolean;
 }) {
   // The tab's live copy of this job (lib/job-sync.ts): read again when the page opens
   // (also with Back), every 3 s while it runs, and as soon as its row in the list
@@ -159,7 +195,15 @@ export function VideoPage({
   // A run that ends while the page is open (a first run or a re-rank): the strip turns
   // into "5 clips ready in 6 min 12 s" (a re-rank next to earlier clips: "5 new clips
   // ready"), with a toast that says the same.
-  const [finishedRun, setFinishedRun] = useState<FinishedRun | null>(null);
+  // The first look at a finished set: the cards land in rank order and #1's frame lights,
+  // under the same banner. A click or key skips it; it never plays twice for one set.
+  const [revealing, setRevealing] = useState(
+    () =>
+      reveal && !shownHere.has(`${initialJob.id}:${initialJob.clipsVersion}`),
+  );
+  const [finishedRun, setFinishedRun] = useState<FinishedRun | null>(() =>
+    revealing ? revealRunOf(initialJob) : null,
+  );
   // Cancel and Delete each ask once, in place, before they act.
   const [asking, setAsking] = useState<"cancel" | "delete" | null>(null);
   // React's "adjust state when a value changes", in render: a run that just ended shows
@@ -177,6 +221,42 @@ export function VideoPage({
     toastedFor.current = active;
     if (before && !active) toastRunEnd(job);
   }, [active, job]);
+
+  // A set shown on this page (revealed, watched arriving, kept from a re-rank, edited) is
+  // recorded, so its reveal never plays on a later visit.
+  const setVersion = job.clipsVersion;
+  const shown = !active && !job.comparison && job.clips.length > 0;
+  useEffect(() => {
+    if (!shown || !setVersion) return;
+    const key = `${job.id}:${setVersion}`;
+    if (shownHere.has(key)) return;
+    shownHere.add(key);
+    void fetch(`/api/jobs/${job.id}/reveal`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: setVersion }),
+    }).catch(() => undefined);
+  }, [job.id, setVersion, shown]);
+
+  const revealCount = job.clips.length;
+  useEffect(() => {
+    if (!revealing) return;
+    const stop = () => setRevealing(false);
+    const timer = window.setTimeout(
+      stop,
+      REVEAL.start +
+        (revealCount - 1) * REVEAL.step +
+        REVEAL.land +
+        REVEAL.ring,
+    );
+    window.addEventListener("pointerdown", stop);
+    window.addEventListener("keydown", stop);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointerdown", stop);
+      window.removeEventListener("keydown", stop);
+    };
+  }, [revealing, revealCount]);
 
   const { busy, rerank, retry, renderAgain, cancel, remove } = useJobActions();
   const isBusy = busy === job.id;
@@ -465,6 +545,11 @@ export function VideoPage({
                 seconds={finishedRun.seconds}
                 fresh={finishedRun.fresh}
                 text={finishedRun.text}
+                watch={
+                  !finishedRun.fresh && !finishedRun.text && !active
+                    ? firstClip(job)
+                    : null
+                }
               />
             ) : null}
           </AnimatePresence>
@@ -608,7 +693,7 @@ export function VideoPage({
                 active && !editing && "opacity-50",
               )}
             >
-              {job.clips.map((clip) => (
+              {job.clips.map((clip, i) => (
                 <ClipCard
                   key={`${clip}-${clipVersion(clip)}`}
                   jobId={job.id}
@@ -618,6 +703,16 @@ export function VideoPage({
                   replayWeight={job.ranking?.replay?.weight}
                   rendering={editingClips.includes(clip)}
                   draft={!active && drafts.includes(clip)}
+                  revealDelay={
+                    revealing ? REVEAL.start + i * REVEAL.step : undefined
+                  }
+                  ringDelay={
+                    revealing && clip === firstClip(job)
+                      ? REVEAL.start +
+                        (job.clips.length - 1) * REVEAL.step +
+                        REVEAL.land
+                      : undefined
+                  }
                 />
               ))}
             </div>

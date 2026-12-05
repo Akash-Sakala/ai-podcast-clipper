@@ -275,6 +275,40 @@
   animation: clip-arrive 1.2s var(--motion-ease-exit) both;
 }
 
+/*
+  The clips-ready reveal, the first time a finished set is opened (lib/reveal.ts): the
+  cards land in rank order 60 ms apart, then #1's frame lights amber and fades. Under
+  1 s to rest; a click or key skips it.
+*/
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+
+.reveal-in {
+  animation: reveal-in var(--motion-enter) var(--motion-ease-enter) both;
+}
+
+@keyframes reveal-ring {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px transparent,
+      0 0 24px 2px transparent;
+  }
+  15% {
+    box-shadow:
+      0 0 0 2px var(--tally),
+      0 0 24px 2px color-mix(in oklab, var(--tally) 45%, transparent);
+  }
+}
+
+.reveal-ring {
+  animation: reveal-ring 1.4s var(--motion-ease-move) both;
+}
+
 /* Marking a clip posted lights its tally lamp: it fills amber and settles, once. */
 @keyframes tally-stamp {
   from {
@@ -319,6 +353,10 @@
   }
   .tally-stamp {
     animation-name: tally-fill;
+  }
+  /* The reveal: the cards are simply there; #1's ring still lights and fades. */
+  .reveal-in {
+    animation: none;
   }
   * {
     transition-property:
