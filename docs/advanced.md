@@ -121,7 +121,7 @@ Use a key from a project with billing on (AI Studio's paid tier). The free tier 
 
 ## When to redeploy
 
-`modal deploy main.py` bakes the code into the Modal image and reads the deploy-time settings. Run it again after changing:
+`modal deploy main.py` bakes the code into the Modal image and reads the deploy-time settings. Run it with the venv's `modal` (`.\.venv\Scripts\modal deploy main.py` when the venv is not activated): the deploying client is also the client inside the containers, so `main.py` stops with that command when it is older than the `modal>=1.7.0,<1.8` pin in `requirements-local.txt` (a system Python's modal 1.1.4 deployed the app on 2026-12-05; Modal stops starting apps from 1.1.4 on 2027-01-01 and retires it on 2027-01-31). `transfer.py`'s faster upload uses private Modal code checked against that same range (`MODAL_TESTED`), and `tests/test_modal_version.py` keeps the pin, the guard and `MODAL_TESTED` equal: move all three together, after running the tests on the new version. Run it again after changing:
 
 - `main.py`, `requirements.txt` or `tools/download_parakeet.py` (the light editor's **Rewrite** needs the `write_post` function, added on 2026-12-01: deploy once after that update);
 - any module `main.py` bundles (its `add_local_python_source` list): `moments.py`, `replay.py`, `settings.py`, `audio_utils.py`, `parakeet_transcriber.py`, `render.py`, `costs.py`, `clipper_names.py`, `segments.py`;

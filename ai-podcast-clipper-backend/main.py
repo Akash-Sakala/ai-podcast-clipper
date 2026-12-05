@@ -53,6 +53,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import time
 
 import modal
@@ -62,6 +63,24 @@ import moments as moment_selection
 import segments
 import settings
 from clipper_names import APP_NAME, JOBS_VOLUME, PROGRESS_DICT, SECRET_NAME
+
+# The `modal` that deploys this app is also the client inside its containers. An old copy
+# on the PATH (a system Python's 1.1.4) deployed it on 2026-12-05; Modal stops starting apps
+# from 1.1.4 on 2027-01-01 and retires it on 2027-01-31. Deploy with the project's venv,
+# whose modal requirements-local.txt pins (tests/test_modal_version.py keeps them equal).
+MODAL_MIN = (1, 7)
+
+
+def modal_too_old(version: str, minimum: tuple[int, int] = MODAL_MIN) -> bool:
+    parts = [int(p) for p in version.split(".")[:2] if p.isdigit()]
+    return len(parts) < 2 or tuple(parts) < minimum
+
+
+if modal.is_local() and modal_too_old(modal.__version__):
+    raise SystemExit(
+        f"This is modal {modal.__version__} ({sys.executable}); the app needs modal "
+        f">={MODAL_MIN[0]}.{MODAL_MIN[1]}, from the project's venv. Deploy with:\n"
+        "    .\\.venv\\Scripts\\modal deploy main.py")
 
 DEFAULT_MAX_CLIPS = 5
 GPU = settings.gpu_spec()                    # .env CLIPPER_GPU, read at deploy time

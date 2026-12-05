@@ -292,7 +292,8 @@ def test_upload_time_limit_is_skipped_when_modal_internals_change(monkeypatch):
     monkeypatch.setattr(transfer, "log", lines.append)
     monkeypatch.delattr(http_utils, "_http_client_with_tls")
     assert transfer.limit_upload_piece_time(600) is False
-    assert "modal 1." in lines[0] and "checked against modal >=1.6.4,<1.7" in lines[0]
+    low, high = transfer.MODAL_TESTED
+    assert "modal 1." in lines[0] and f"checked against modal >={low},<{high}" in lines[0]
 
 
 def test_upload_context_sends_fewer_pieces_at_once(monkeypatch):

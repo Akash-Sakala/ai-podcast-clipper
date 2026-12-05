@@ -27,7 +27,7 @@ UPLOAD_STALL_S = 120             # no bytes for this long: say so in runner.log 
 # The private upload path (limit_upload_piece_time, upload_context) was checked against
 # these modal versions (requirements-local.txt pins the same range). Outside it, the
 # plain batch_upload is used if anything doesn't fit.
-MODAL_TESTED = ("1.6.4", "1.7")
+MODAL_TESTED = ("1.7.0", "1.8")
 
 DOWNLOAD_ATTEMPTS = 4            # per file; waits 2, 4, 8 s between attempts
 
