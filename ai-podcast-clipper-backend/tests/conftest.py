@@ -25,6 +25,16 @@ import youtube  # noqa: E402
 import ytdlp_update  # noqa: E402
 
 
+@pytest.fixture
+def one_window(monkeypatch):
+    """Ranking reads the whole fake video in one proposal call (videos up to 45 min), as it
+    did before 15-minute pieces: for tests whose fake Gemini gives one answer per video."""
+    import moments
+
+    monkeypatch.setattr(moments, "SINGLE_WINDOW_MAX_S", 45 * 60)
+    monkeypatch.setattr(moments, "WINDOW_S", 30 * 60)
+
+
 @pytest.fixture(autouse=True)
 def no_end_cards(monkeypatch):
     """Runs in tests make no end cards (endcard.py) unless a test turns them on."""

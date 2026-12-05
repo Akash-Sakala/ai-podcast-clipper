@@ -10,7 +10,7 @@ they stood on the day of the run:
     output  = (output + thinking) tokens x output price   (thinking is billed as output)
 
 Prices: https://ai.google.dev/gemini-api/docs/pricing (Standard tier, text, USD per
-1M tokens), checked 2026-11-22. Update PRICES (and PRICES_CHECKED) when Google changes
+1M tokens), checked 2026-12-05. Update PRICES (and PRICES_CHECKED) when Google changes
 them; each run stores the date it was priced with, so old runs keep their cost.
 It is an estimate: AI Studio's Billing page has the real balance.
 
@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-PRICES_CHECKED = "2026-11-22"
+PRICES_CHECKED = "2026-12-05"
 PRICES_SOURCE = "https://ai.google.dev/gemini-api/docs/pricing"
 
 # model -> periods, oldest first. A period applies from its "from" date (UTC, inclusive).

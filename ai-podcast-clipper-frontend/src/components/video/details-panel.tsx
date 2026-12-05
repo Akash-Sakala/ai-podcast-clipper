@@ -44,7 +44,15 @@ export function DetailsPanel({
     value: `Parakeet${job.engine?.gpu ? ` on ${job.engine.gpu}` : ""}${speed ? `, ${Math.round(speed)}× real time` : ""}`,
   });
   const model = job.ranking?.modelUsed ?? job.ranking?.model;
-  if (model) rows.push({ label: "Moments picked by", value: model });
+  const proposedBy = job.ranking?.proposedBy;
+  if (model)
+    rows.push({
+      label: "Moments picked by",
+      value:
+        proposedBy && proposedBy !== model
+          ? `${proposedBy}, judged by ${model}`
+          : model,
+    });
   const replay = job.replay;
   if (job.source === "youtube" && replay && !isActive(job)) {
     const onPeak = (job.clipDetails ?? []).filter((d) => d.peak).length;

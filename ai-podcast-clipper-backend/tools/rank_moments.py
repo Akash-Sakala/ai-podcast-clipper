@@ -12,7 +12,7 @@ tuning prompts/viral_moments.md or seeing why a job produced few clips.
 Writes <job dir>/moments.preview.json; job.json and the clips are not touched.
 
 Compare the saved picks (moments.json) with what the current rules pick, before any GPU
-time is spent. Each job costs its windows + 1 Gemini calls (2 for a video up to 45 min):
+time is spent. Each job costs its windows + 1 Gemini calls (2 for a video up to 15 min):
 
     python tools/rank_moments.py --compare "..\\data\\jobs\\<id>" "..\\data\\jobs\\<id2>" --dry-run   # calls only
     python tools/rank_moments.py --compare "..\\data\\jobs\\<id>"            # ranks, writes <job>\\eval\\
@@ -112,7 +112,7 @@ def load_old(job_dir: pathlib.Path) -> list[dict]:
 
 def compare_jobs(job_dirs: list[pathlib.Path], out: pathlib.Path | None, reuse: bool = False,
                  dry_run: bool = False, max_clips: int | None = None, client=None, model: str | None = None,
-                 generate=None, log=print) -> int:
+                 generate=None, log=print, propose_model: str | None = None) -> int:
     """--compare: old picks (moments.json) against the current rules' picks, one HTML report."""
     entries = []
     for job_dir in job_dirs:
@@ -135,7 +135,8 @@ def compare_jobs(job_dirs: list[pathlib.Path], out: pathlib.Path | None, reuse: 
             report = {}
             clips = max_clips or len(old) or settings.MAX_CLIPS
             kwargs = {"generate": generate} if generate else {}
-            new = moments.select_moments(words, clips, client, model, context, report=report, log=log, **kwargs)
+            new = moments.select_moments(words, clips, client, model, context, report=report, log=log,
+                                         propose_model=propose_model, **kwargs)
             eval_dir.mkdir(exist_ok=True)
             (eval_dir / "moments.new.json").write_text(json.dumps(new, indent=2), encoding="utf-8")
             (eval_dir / "ranking.new.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -380,6 +381,8 @@ def main() -> int:
                         help="Clips to pick (preview: 5; --compare: as many as the saved moments.json)")
     parser.add_argument("--model", default=os.environ.get("GEMINI_MODEL") or moments.GEMINI_MODELS[0],
                         help="Primary model; the rest of GEMINI_MODELS follows as fallbacks")
+    parser.add_argument("--propose-model", default=None,
+                        help="Model that proposes moments (default GEMINI_PROPOSE_MODEL); the judge uses --model")
     parser.add_argument("--list-models", action="store_true", help="List model IDs your key can use")
     parser.add_argument("--compare", nargs="+", metavar="JOB_DIR",
                         help="Compare saved picks with the current rules for these job folders")
@@ -401,7 +404,8 @@ def main() -> int:
                 return 1
             client = moments.make_client(os.environ["GEMINI_API_KEY"])
         return compare_jobs(job_dirs, pathlib.Path(args.out).resolve() if args.out else None, reuse=args.reuse,
-                            dry_run=args.dry_run, max_clips=args.max_clips, client=client, model=args.model)
+                            dry_run=args.dry_run, max_clips=args.max_clips, client=client, model=args.model,
+                            propose_model=args.propose_model)
 
     if not os.environ.get("GEMINI_API_KEY"):
         print("Set GEMINI_API_KEY (environment or .env) first.")
@@ -415,7 +419,8 @@ def main() -> int:
     job_dir = pathlib.Path(args.job_dir).resolve()
     words, _, context = job_inputs(job_dir)
     report: dict = {}
-    chosen = moments.select_moments(words, args.max_clips or 5, client, args.model, context, report=report)
+    chosen = moments.select_moments(words, args.max_clips or 5, client, args.model, context, report=report,
+                                    propose_model=args.propose_model)
     (job_dir / "moments.preview.json").write_text(json.dumps(chosen, indent=2), encoding="utf-8")
     print("\nReport:", json.dumps(report, indent=2))
     print("\n" + gemini_costs.describe(gemini_costs.estimate(report.get("usage")), usd_inr(job_dir.parent.parent)))
