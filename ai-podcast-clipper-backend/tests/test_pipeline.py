@@ -582,17 +582,6 @@ def test_rerank_keeps_old_clips_when_nothing_new(tmp_path, monkeypatch):
     assert "kept the previous clips" in job["message"]
 
 
-def test_rerank_of_legacy_whistle_job_refreshes_subtitles(tmp_path, monkeypatch):
-    import json as _json
-
-    job_dir, calls = _rerank_setup(tmp_path, monkeypatch, ["clip_0.mp4"])
-    data = _json.loads((job_dir / "job.json").read_text())
-    data["engine"] = {"transcriber": "whistle"}
-    (job_dir / "job.json").write_text(_json.dumps(data))
-    pipeline.run_rerank(job_dir, 5, keep_remote=False)
-    assert calls["mode"] == "uploaded"
-
-
 def test_waiting_mirrors_live_progress(tmp_path, monkeypatch):
     import json as _json
     import types as _types

@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { env } from "~/env";
@@ -20,27 +19,13 @@ export const APP_DATA_ROOT = path.join(
   "ai-podcast-clipper",
 );
 
-/** The repo's data folder, where versions before the move kept their jobs. */
-export const LEGACY_DATA_DIR = path.join(REPO_ROOT, "data");
-
-const holdsData = (dir: string) =>
-  ["jobs", "stats", "settings.json"].some((name) =>
-    fs.existsSync(path.join(dir, name)),
-  );
-
 /**
- * DATA_DIR, else <app data root>/data, except while only the repo's data folder holds
- * jobs (an older version's, not moved yet: scripts/move-data.ps1). The runner gets this
- * folder from the app (runner.ts) and picks the same one on its own (jobstore.py).
+ * DATA_DIR, else <app data root>/data. The runner gets this folder from the app
+ * (runner.ts) and picks the same one on its own (jobstore.py).
  */
-function defaultDataDir() {
-  const local = path.join(APP_DATA_ROOT, "data");
-  return !holdsData(local) && holdsData(LEGACY_DATA_DIR)
-    ? LEGACY_DATA_DIR
-    : local;
-}
-
-export const DATA_DIR = path.resolve(env.DATA_DIR ?? defaultDataDir());
+export const DATA_DIR = path.resolve(
+  env.DATA_DIR ?? path.join(APP_DATA_ROOT, "data"),
+);
 export const JOBS_DIR = path.join(DATA_DIR, "jobs");
 export const STATS_DIR = path.join(DATA_DIR, "stats");
 

@@ -264,17 +264,13 @@ def rerank_job(job: Job, volume, max_clips: int, timings: dict, keep_video: bool
             result = None
     if result is None:
         shutil.rmtree(new_dir, ignore_errors=True)
-        # Jobs from the removed Whistle engine get their subtitles re-transcribed with Parakeet.
-        transcriber = (job.data.get("engine") or {}).get("transcriber") or "parakeet"
-        mode = "uploaded" if transcriber == "whistle" else "reuse"
-
         fetch_replay(job, timings)
         previous = job.dir / "moments.json"
         if previous.exists():
             shutil.copy(previous, job.dir / "moments.previous.json")
 
         saver = live_clip_saver(job, volume, new_dir, "new")
-        result = run_on_modal(job, volume, max_clips, mode, timings, saver, keep_video)
+        result = run_on_modal(job, volume, max_clips, "reuse", timings, saver, keep_video)
         clips = save_clips(job, volume, result, saver, "rerank", timings, started, swap_into=swap_into)
     if clips and compare:
         commit_extras(job, only=("transcript.json",))   # moments.json.new stays: the new set's moments
@@ -543,8 +539,7 @@ def run_job(job_dir: pathlib.Path, max_clips: int, keep_remote: bool, keep_video
         failed_stage = "processing"
         saver = live_clip_saver(job, volume, job.dir / "clips")
         result = run_on_modal(job, volume, max_clips, mode, timings, saver, keep_video)
-        job.update(engine={**job.data["engine"], "subtitles": result.get("subtitles", "parakeet"),
-                           "gpu": result.get("gpu"),
+        job.update(engine={**job.data["engine"], "gpu": result.get("gpu"),
                            "parakeet": result.get("transcription") or job.data["engine"].get("parakeet")})
         failed_stage = "saving"
         clips = save_clips(job, volume, result, saver, "full", timings, job_start)

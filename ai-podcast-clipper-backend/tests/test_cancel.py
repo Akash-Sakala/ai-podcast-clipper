@@ -170,13 +170,6 @@ def test_only_a_runner_counts_as_a_runner():
     assert not cancel.is_runner(None) and not cancel.is_runner("x") and not cancel.is_runner(0)
 
 
-def test_the_data_folder_moves_out_of_the_repo_unless_only_the_repo_holds_jobs(tmp_path, monkeypatch):
-    legacy = tmp_path / "repo" / "data"
-    monkeypatch.setattr(jobstore, "LEGACY_DATA_DIR", legacy)
+def test_the_data_folder_is_outside_the_repo(tmp_path, monkeypatch):
     monkeypatch.setattr(jobstore, "app_data_root", lambda: tmp_path / "local" / "ai-podcast-clipper")
-    local = tmp_path / "local" / "ai-podcast-clipper" / "data"
-    assert jobstore.default_data_dir() == local                   # a fresh install
-    (legacy / "jobs").mkdir(parents=True)
-    assert jobstore.default_data_dir() == legacy                  # an older version's jobs, not moved yet
-    (local / "jobs").mkdir(parents=True)
-    assert jobstore.default_data_dir() == local                   # moved
+    assert jobstore.default_data_dir() == tmp_path / "local" / "ai-podcast-clipper" / "data"

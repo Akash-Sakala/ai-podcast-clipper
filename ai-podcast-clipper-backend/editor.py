@@ -66,8 +66,7 @@ WORD_LEAD_S = 0.12                    # word snap: silence kept before the first
 WORD_TAIL_S = 0.25                    # ... and after the last one (each at most half the gap)
 SNAPS = ("sentence", "word")
 EDIT_LOG = pathlib.Path("stats") / "edits.jsonl"
-RUNNING = ("queued", "downloading", "uploading", "processing", "transcribing", "selecting", "rendering",
-           "saving")
+RUNNING = ("queued", "downloading", "uploading", "processing", "saving")
 
 
 class EditError(ValueError):
