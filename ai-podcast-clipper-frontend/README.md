@@ -11,6 +11,7 @@ npm run dev                       # development, http://127.0.0.1:3000
 npm run start                     # daily use: (re)starts the app in the background, building first if the code changed
 npm run stop                      # stops it (a video being processed carries on)
 npm run lint; npx tsc --noEmit    # checks; also npm run format:check
+npm test                          # unit tests of the pure rules (Node's test runner, Node 22.18+)
 ```
 
 The app listens on 127.0.0.1 only. See the main [README](../README.md) for full setup.

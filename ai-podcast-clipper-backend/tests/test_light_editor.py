@@ -3,6 +3,7 @@
 text from Gemini), with the fake Modal of test_two_phase."""
 
 import json
+import pathlib
 import sys
 import types
 
@@ -12,6 +13,7 @@ from test_two_phase import JOB_ID, World, make_job, read
 import cancel
 import clipsets
 import editor
+import moments
 import notify
 import phases
 import transfer
@@ -494,3 +496,12 @@ def test_keeping_a_comparison_set_moves_drafts_with_their_clips(tmp_path):
     assert data["clipDrafts"] == {"clip_1.mp4": {"captions": True}}         # moved; clip_2's draft is gone
     assert clipsets.carry_drafts({"clipDrafts": {"clip_0.mp4": {}}}, {}) == {"clipDrafts": None}
     assert clipsets.carry_drafts({}, {"clip_0.mp4": "clip_0.mp4"}) == {}
+
+
+def test_the_web_app_cuts_lines_like_the_ranking():
+    """The frontend's tests/sentences.test.ts checks lib/sentences.ts against the same file, so
+    a change to either side's line rules fails one of the two suites."""
+    fixture = (pathlib.Path(__file__).resolve().parents[2] / "ai-podcast-clipper-frontend" / "tests"
+               / "fixtures" / "build-lines.json")
+    data = json.loads(fixture.read_text(encoding="utf-8"))
+    assert moments.build_lines(data["words"]) == data["lines"]

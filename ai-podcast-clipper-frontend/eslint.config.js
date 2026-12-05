@@ -31,6 +31,11 @@ export default defineConfig(
     },
   },
   {
+    // node:test runs every test() it is given; the promise it returns needs no await.
+    files: ["tests/**/*.ts"],
+    rules: { "@typescript-eslint/no-floating-promises": "off" },
+  },
+  {
     linterOptions: {
       reportUnusedDisableDirectives: true,
     },
