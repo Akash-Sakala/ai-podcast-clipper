@@ -7,6 +7,7 @@ import { VideoPage } from "~/components/video/video-page";
 import { readSettings } from "~/lib/app-settings";
 import { todayUsdInr } from "~/lib/fx";
 import { getJob, serverTime } from "~/lib/jobs";
+import { shouldReveal } from "~/lib/reveal";
 
 // One read per request: generateMetadata and the page both ask for the same job.
 // The time is taken before the read: the browser keeps whichever copy is newer.
@@ -29,6 +30,7 @@ export default async function VideoRoute({ params }: Params) {
   if (!job) notFound();
   const settings = await readSettings();
   const rate = settings.currency === "inr" ? await todayUsdInr() : null;
+  const reveal = await shouldReveal(job);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -40,6 +42,7 @@ export default async function VideoRoute({ params }: Params) {
           currency={settings.currency}
           rate={rate?.rate ?? null}
           clipEditor={settings.clipEditor}
+          reveal={reveal}
         />
       </main>
       <Toaster />

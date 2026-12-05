@@ -191,7 +191,11 @@ export function ProgressStrip({
       {download != null && <DownloadLane share={download} />}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
         <p aria-live="polite" className="font-medium">
-          {stageSentence(job, { withDownload: false })}
+          {stageSentence(job, {
+            withDownload: false,
+            seconds:
+              job.meta?.duration ?? job.engine?.parakeet?.audioSeconds ?? null,
+          })}
         </p>
         <div className="flex shrink-0 items-center gap-2">
           <p

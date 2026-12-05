@@ -210,11 +210,17 @@ export function currentStage(job: StageJob): ProgressStage | "queued" {
 /**
  * What the run is doing, in a sentence. `withDownload: false` leaves out the video
  * download that runs alongside the cloud stage (the progress strip shows it on its own row).
+ * `seconds`, the video's length when known, says how much there is to work through while
+ * transcribing and ranking ("Transcribing 38 min of audio"): those stages report no share.
  */
 export function stageSentence(
   job: StageJob,
-  { withDownload = true }: { withDownload?: boolean } = {},
+  {
+    withDownload = true,
+    seconds = null,
+  }: { withDownload?: boolean; seconds?: number | null } = {},
 ) {
+  const length = seconds != null && seconds > 0 ? duration(seconds) : null;
   const stage = currentStage(job);
   const p = job.progress;
   const meanwhile = withDownload ? meanwhileText : () => "";
@@ -243,9 +249,13 @@ export function stageSentence(
         : done;
     }
     case "transcribing":
-      return `Transcribing${meanwhile(job)}`;
+      return length
+        ? `Transcribing ${length} of audio${meanwhile(job)}`
+        : `Transcribing${meanwhile(job)}`;
     case "ranking":
-      return `Finding the best moments${meanwhile(job)}`;
+      return length
+        ? `Gemini is reading ${length} of transcript${meanwhile(job)}`
+        : `Finding the best moments${meanwhile(job)}`;
     case "rendering":
       if (job.mode === "edit" && editCount(job) <= 1)
         return "Rendering the clip";

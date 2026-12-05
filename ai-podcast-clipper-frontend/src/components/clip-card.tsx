@@ -168,6 +168,8 @@ export const ClipCard = memo(function ClipCard({
   arrived = false,
   rendering = false,
   draft = false,
+  revealDelay,
+  ringDelay,
 }: {
   jobId: string;
   clip: string;
@@ -192,6 +194,10 @@ export const ClipCard = memo(function ClipCard({
   rendering?: boolean;
   /** The clip has light-editor changes not rendered yet. */
   draft?: boolean;
+  /** The clips-ready reveal: the card lands after this many ms (rank order). */
+  revealDelay?: number;
+  /** The reveal's last beat, on #1 only: its frame lights amber after this many ms. */
+  ringDelay?: number;
 }) {
   const [copied, setCopied] = useState(false);
   const base = `/api/media/${jobId}/${clip}`;
@@ -227,14 +233,24 @@ export const ClipCard = memo(function ClipCard({
   return (
     <article
       id={`${set === "new" ? "new-" : ""}${clip.replace(/\.mp4$/, "")}`}
-      className="group flex scroll-mt-6 flex-col gap-3"
+      className={cn(
+        "group flex scroll-mt-6 flex-col gap-3",
+        revealDelay != null && "reveal-in",
+      )}
+      style={
+        revealDelay != null ? { animationDelay: `${revealDelay}ms` } : undefined
+      }
     >
       <div
         className={cn(
           "ease-move relative rounded-lg transition-[box-shadow] duration-(--motion-enter)",
           outlined && "ring-tally ring-offset-background ring-2 ring-offset-2",
           arrived && "clip-arrive",
+          ringDelay != null && "reveal-ring",
         )}
+        style={
+          ringDelay != null ? { animationDelay: `${ringDelay}ms` } : undefined
+        }
       >
         <button
           ref={poster_}
