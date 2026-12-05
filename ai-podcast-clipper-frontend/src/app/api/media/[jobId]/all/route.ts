@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import zlib from "node:zlib";
+import { clipTitle } from "~/lib/clip-title";
 import { readJob } from "~/lib/job-store";
 import { clipPath, isValidClipName, isValidJobId } from "~/lib/paths";
 
 /**
  * "Download all": streams the job's clips as one .zip (stored, no compression -
- * MP4 is already compressed). Entries are named by rank and title.
+ * MP4 is already compressed). Entries are named by rank and the clip's title.
  */
 
 const CRC_TABLE = (() => {
@@ -167,7 +168,7 @@ export async function GET(
     const detail = details.get(clip);
     const rank = detail?.rank ?? files.length + 1;
     files.push({
-      name: `${String(rank).padStart(2, "0")} ${safeName(detail?.title ?? clip.replace(".mp4", ""))}.mp4`,
+      name: `${String(rank).padStart(2, "0")} ${safeName(clipTitle(detail, rank))}.mp4`,
       path: file,
       size,
     });

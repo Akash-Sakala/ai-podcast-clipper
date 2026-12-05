@@ -64,6 +64,9 @@ CLAUDE.md
 AGENTS.md
 CLAUDE-history.md
 
+# Design tool state (the impeccable plugin's detector settings and per-session cache, with local paths)
+.impeccable/
+
 # Demo video: source assets and /brag output (local only)
 demo-assets/
 brag-output*/

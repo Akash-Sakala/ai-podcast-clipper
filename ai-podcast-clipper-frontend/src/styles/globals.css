@@ -275,6 +275,25 @@
   animation: clip-arrive 1.2s var(--motion-ease-exit) both;
 }
 
+/* Marking a clip posted lights its tally lamp: it fills amber and settles, once. */
+@keyframes tally-stamp {
+  from {
+    scale: 1.4;
+    background-color: transparent;
+  }
+}
+
+.tally-stamp {
+  animation: tally-stamp var(--motion-enter) var(--motion-ease-enter);
+}
+
+/* Reduced motion: the lamp only fills. */
+@keyframes tally-fill {
+  from {
+    background-color: transparent;
+  }
+}
+
 /* Reduced motion drops movement only: nothing slides, grows, turns or loops, but colour
    and opacity still fade, so a change still reads, and a clip that was just saved still
    lights its amber ring (clip-arrive is a colour fade). The motion library does the same
@@ -297,6 +316,9 @@
   .pop-in,
   .icon-swap {
     animation-name: fade-in;
+  }
+  .tally-stamp {
+    animation-name: tally-fill;
   }
   * {
     transition-property:

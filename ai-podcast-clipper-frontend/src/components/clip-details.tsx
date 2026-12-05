@@ -1,29 +1,12 @@
 import { CheckCheck, Repeat, Scissors } from "lucide-react";
-import { timecode } from "~/lib/format";
+import { clipTitle, isFallback } from "~/lib/clip-title";
 import type { ClipDetail } from "~/lib/job-types";
 import { PLATFORMS, postedOn } from "~/lib/post-text";
 import { cn } from "~/lib/utils";
 
 // What the clip card's score panel and the clip viewer both show about a clip.
 
-/** Picked without Gemini: from the transcript's pacing, or around a replay hotspot. */
-export function isFallback(detail?: ClipDetail) {
-  return detail?.source === "fallback" || detail?.source === "replay";
-}
-
-/**
- * A clip's title. Gemini writes a title for each clip it picks. A clip picked without
- * Gemini would otherwise carry a raw transcript sentence, which never goes on a card;
- * it gets a neutral title from its place in the video instead.
- */
-export function clipTitle(detail: ClipDetail | undefined, rank: number) {
-  if (isFallback(detail)) {
-    return detail?.start != null && detail?.end != null
-      ? `Clip ${rank}, ${timecode(detail.start)} to ${timecode(detail.end)}`
-      : `Clip ${rank}`;
-  }
-  return detail?.title?.trim() ? detail.title.trim() : `Clip ${rank}`;
-}
+export { clipTitle, isFallback };
 
 const SCORE_LABELS: { key: string; label: string }[] = [
   { key: "hook", label: "Hook" },

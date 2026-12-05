@@ -11,7 +11,7 @@ import {
   draftOf,
   PLATFORMS,
   POST_LIMITS,
-  postAll,
+  postBody,
   type PostChange,
   type PostDraft,
 } from "~/lib/post-text";
@@ -53,12 +53,15 @@ export function usePostDraft({
   );
   const [posted, setPosted] = useState(detail?.post?.posted ?? {});
   const [state, setState] = useState<SaveState>("idle");
+  /** The platform just marked posted by a click: its tally lamp lights once. */
+  const [stamp, setStamp] = useState<Platform | null>(null);
   // Another clip: start from its saved text (React's way to reset state from a prop).
   if (forClip !== clip) {
     setForClip(clip);
     setDraft(draftOf(detail, fallbackTitle, credit));
     setPosted(detail?.post?.posted ?? {});
     setState("idle");
+    setStamp(null);
   }
 
   const pending = useRef<Pending | null>(null);
@@ -127,6 +130,7 @@ export function usePostDraft({
     if (!editable) return;
     flush();
     const on = !posted[platform];
+    setStamp(on ? platform : null);
     setPosted((p) => ({
       ...p,
       [platform]: on ? (p[platform] ?? new Date().toISOString()) : null,
@@ -158,7 +162,17 @@ export function usePostDraft({
     setState("idle");
   };
 
-  return { draft, posted, state, edit, leave, togglePosted, retry, replace };
+  return {
+    draft,
+    posted,
+    stamp,
+    state,
+    edit,
+    leave,
+    togglePosted,
+    retry,
+    replace,
+  };
 }
 
 export type PostDraftApi = ReturnType<typeof usePostDraft>;
@@ -174,9 +188,10 @@ function shortDate(iso: string) {
 }
 
 /**
- * The clip's post text: title, caption, hashtags and credit, each with a Copy button,
- * plus Copy all and where it has been posted. Read-only for a re-rank's new set (until
- * it is kept) and while the video runs.
+ * The clip's post text (title, caption, hashtags, credit) and how to post it by hand: for
+ * Shorts, Copy title and Copy description (YouTube has a box for each); for Reels, Copy
+ * caption (Instagram has one). Each platform's Posted toggle sits beside its buttons.
+ * Read-only for a re-rank's new set (until it is kept) and while the video runs.
  */
 export function PostPanel({
   api,
@@ -193,7 +208,7 @@ export function PostPanel({
   /** The clip was moved in the light editor: Gemini can write its text again. */
   rewrite?: { jobId: string; clip: string; userEdited: boolean } | null;
 }) {
-  const { draft, posted, state, edit, leave, togglePosted, retry } = api;
+  const { draft, posted, stamp, state, edit, leave, togglePosted, retry } = api;
   const [copied, setCopied] = useState<string | null>(null);
   const id = useId();
   const copyTimer = useRef<number | undefined>(undefined);
@@ -210,11 +225,21 @@ export function PostPanel({
     }
   };
 
-  const tags = cleanHashtags(draft.hashtags).join(" ");
+  const body = postBody(draft);
+  const copyFor: Record<
+    Platform,
+    { key: string; label: string; text: string }[]
+  > = {
+    shorts: [
+      { key: "shorts-title", label: "title", text: draft.title.trim() },
+      { key: "shorts-body", label: "description", text: body },
+    ],
+    reels: [{ key: "reels-body", label: "caption", text: body }],
+  };
+
   const rows: {
     key: keyof PostDraft;
     label: string;
-    copyText: string;
     multiline?: boolean;
     limit?: number;
     placeholder?: string;
@@ -222,68 +247,28 @@ export function PostPanel({
     {
       key: "title",
       label: "Title",
-      copyText: draft.title,
       limit: POST_LIMITS.title,
       placeholder: "Shorts title",
     },
     {
       key: "caption",
       label: "Caption",
-      copyText: draft.caption,
       multiline: true,
       placeholder: "What the viewer gets, then a question",
     },
-    {
-      key: "hashtags",
-      label: "Hashtags",
-      copyText: tags,
-      placeholder: "#podcast #startups",
-    },
+    { key: "hashtags", label: "Hashtags", placeholder: "#podcast #startups" },
     {
       key: "credit",
       label: "Credit",
-      copyText: draft.credit,
       placeholder: "Clip from <show>, full episode: <link>",
     },
   ];
 
-  const copyButton = (key: string, label: string, text: string) => (
-    <button
-      type="button"
-      aria-label={
-        copied === key ? `${label} copied` : `Copy ${label.toLowerCase()}`
-      }
-      disabled={!text.trim()}
-      onClick={() => void copy(key, text)}
-      className="text-muted-foreground hover:text-foreground hover:bg-accent press inline-flex size-7 items-center justify-center rounded-md disabled:opacity-40 pointer-coarse:size-11"
-    >
-      {copied === key ? (
-        <Check className="text-foreground pop-in size-3.5" aria-hidden />
-      ) : (
-        <Copy className="size-3.5" aria-hidden />
-      )}
-    </button>
-  );
-
   return (
     <section aria-labelledby={`${id}-heading`} className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 id={`${id}-heading`} className="text-sm font-semibold">
-          Post
-        </h3>
-        <button
-          type="button"
-          onClick={() => void copy("all", postAll(draft))}
-          className="bg-muted hover:bg-accent press inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium pointer-coarse:h-11"
-        >
-          {copied === "all" ? (
-            <Check className="pop-in size-3.5" aria-hidden />
-          ) : (
-            <Copy className="size-3.5" aria-hidden />
-          )}
-          {copied === "all" ? "Copied" : "Copy all"}
-        </button>
-      </div>
+      <h3 id={`${id}-heading`} className="text-sm font-semibold">
+        Post
+      </h3>
       {rewrite && <RewriteRow {...rewrite} api={api} />}
       {!editable && readOnlyNote ? (
         <p className="text-muted-foreground text-xs leading-relaxed">
@@ -308,19 +293,16 @@ export function PostPanel({
               >
                 {row.label}
               </label>
-              <div className="flex items-center gap-1">
-                {row.limit != null && (
-                  <span
-                    className={cn(
-                      "tabular text-xs",
-                      over ? "text-destructive" : "text-muted-foreground",
-                    )}
-                  >
-                    {value.length}/{row.limit}
-                  </span>
-                )}
-                {copyButton(row.key, row.label, row.copyText)}
-              </div>
+              {row.limit != null && (
+                <span
+                  className={cn(
+                    "tabular text-xs",
+                    over ? "text-destructive" : "text-muted-foreground",
+                  )}
+                >
+                  {value.length}/{row.limit}
+                </span>
+              )}
             </div>
             {row.multiline ? (
               <textarea
@@ -351,36 +333,77 @@ export function PostPanel({
         );
       })}
 
-      <div className="space-y-1.5">
-        <p className="text-muted-foreground text-xs font-medium">Posted on</p>
-        <div className="flex gap-2">
-          {PLATFORMS.map((platform) => {
-            const at = posted[platform.id];
-            return (
-              <button
-                key={platform.id}
-                type="button"
-                aria-pressed={Boolean(at)}
-                disabled={!editable}
-                onClick={() => togglePosted(platform.id)}
-                className={cn(
-                  "press inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium disabled:opacity-50 pointer-coarse:h-11",
-                  at
-                    ? "border-tally bg-tally-soft text-foreground"
-                    : "hover:bg-accent text-muted-foreground",
-                )}
-              >
-                {at && <Check className="pop-in size-3.5" aria-hidden />}
-                {platform.label}
-                {at && (
-                  <span className="text-muted-foreground tabular text-xs font-normal">
-                    {shortDate(at)}
+      <div className="divide-y rounded-lg border">
+        {PLATFORMS.map((platform) => {
+          const at = posted[platform.id];
+          return (
+            <div
+              key={platform.id}
+              role="group"
+              aria-label={platform.label}
+              className="space-y-2 px-3 py-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium">{platform.label}</span>
+                <button
+                  type="button"
+                  aria-pressed={Boolean(at)}
+                  disabled={!editable}
+                  onClick={() => togglePosted(platform.id)}
+                  className={cn(
+                    "press inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium disabled:opacity-50 pointer-coarse:h-11",
+                    at
+                      ? "border-tally bg-tally-soft text-foreground"
+                      : "hover:bg-accent text-muted-foreground",
+                  )}
+                >
+                  {/* The tally lamp: lit amber once the clip is posted there. */}
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "inline-flex size-4 items-center justify-center rounded-full",
+                      at
+                        ? "bg-tally text-tally-ink"
+                        : "border-muted-foreground/60 border-[1.5px]",
+                      at && stamp === platform.id && "tally-stamp",
+                    )}
+                  >
+                    {at && <Check className="size-3" strokeWidth={3} />}
                   </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+                  Posted
+                  <span className="sr-only"> on {platform.label}</span>
+                  {at && (
+                    <span className="text-muted-foreground tabular font-normal">
+                      {shortDate(at)}
+                    </span>
+                  )}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {copyFor[platform.id].map((item) => {
+                  const done = copied === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      disabled={!item.text}
+                      onClick={() => void copy(item.key, item.text)}
+                      className="bg-muted hover:bg-accent press inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium disabled:opacity-40 pointer-coarse:h-11"
+                    >
+                      {done ? (
+                        <Check className="pop-in size-3.5" aria-hidden />
+                      ) : (
+                        <Copy className="size-3.5" aria-hidden />
+                      )}
+                      {done ? "Copied" : `Copy ${item.label}`}
+                      <span className="sr-only"> for {platform.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       <p

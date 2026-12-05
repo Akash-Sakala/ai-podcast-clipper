@@ -61,14 +61,13 @@ export function draftOf(
   };
 }
 
-/** Everything in one block, in the order a post reads: title, caption, credit, hashtags. */
-export function postAll(draft: PostDraft): string {
-  return [
-    draft.title,
-    draft.caption,
-    draft.credit,
-    cleanHashtags(draft.hashtags).join(" "),
-  ]
+/**
+ * The text under the title: caption, credit and hashtags, a blank line apart. It is the
+ * Shorts description (YouTube asks for the title in a box of its own) and the whole Reels
+ * caption (Instagram has no title).
+ */
+export function postBody(draft: PostDraft): string {
+  return [draft.caption, draft.credit, cleanHashtags(draft.hashtags).join(" ")]
     .map((part) => part.trim())
     .filter(Boolean)
     .join("\n\n");
