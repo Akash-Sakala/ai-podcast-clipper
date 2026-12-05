@@ -471,6 +471,8 @@ export type JobSummary = StageJob & {
   /** Score of the best clip (0-100), and whether Gemini scored it (not a fallback pick). */
   bestScore?: number | null;
   bestFromGemini?: boolean;
+  /** How many of the live clips are marked posted on Shorts or Reels (or both). */
+  postedCount?: number;
   /** The last run was the light editor's: which clips it rendered and how many made it. */
   edit?: EditOutcome | null;
   /** Where a failed run stopped, and why, in words (failureSentence). */
@@ -615,12 +617,22 @@ export function toJobSummary(job: Job, hasThumbnail: boolean): JobSummary {
     rerankOutcome: rerankOutcome(job),
     edit: editOutcome(job),
     ...bestClip(job),
+    postedCount: postedCount(job),
     failedStage: job.status === "failed" ? (job.failedStage ?? null) : null,
     // A cancelled run needs no reason under "Cancelled at <step>".
     failure:
       job.status === "failed" && !job.cancelledAt ? failureSentence(job) : null,
     cancelled: job.status === "failed" && !!job.cancelledAt,
   };
+}
+
+/** Live clips marked posted on at least one platform, for the row's "2 of 5 posted". */
+function postedCount(job: Job) {
+  const live = new Set(job.clips);
+  return (job.clipDetails ?? []).filter(
+    (d) =>
+      live.has(d.name) && Object.values(d.post?.posted ?? {}).some(Boolean),
+  ).length;
 }
 
 /** The top-scored clip of the live set, for the row's score chip. */

@@ -216,8 +216,7 @@ export const ClipCard = memo(function ClipCard({
 
   const copyTitle = async () => {
     try {
-      const postTitle = detail?.post?.title?.trim() ?? "";
-      await navigator.clipboard.writeText(postTitle.length ? postTitle : title);
+      await navigator.clipboard.writeText(title);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {

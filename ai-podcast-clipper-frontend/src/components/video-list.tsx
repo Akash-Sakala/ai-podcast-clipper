@@ -91,7 +91,13 @@ function RowStatus({
           count ? "text-foreground" : "text-muted-foreground",
         )}
       >
-        {count === 0 ? "No clips" : count === 1 ? "1 clip" : `${count} clips`}
+        {count === 0
+          ? "No clips"
+          : job.postedCount
+            ? `${job.postedCount} of ${count} posted`
+            : count === 1
+              ? "1 clip"
+              : `${count} clips`}
       </span>
       {count > 0 && job.bestScore != null && (
         <span
@@ -150,7 +156,8 @@ function Thumbnail({ job }: { job: JobSummary }) {
 
 /**
  * "Your videos": videos being processed first (with their steps), then the rest newest
- * first. A done row shows its clip count and best score; a failed one where it stopped
+ * first. A done row shows its clip count ("2 of 5 posted" once clips are marked posted)
+ * and best score; a failed one where it stopped
  * and why. Rows that appear while the page is open fade in; rows that move (a video
  * starting or finishing) glide to their place. With more than 10 videos, a search box
  * filters by title.
