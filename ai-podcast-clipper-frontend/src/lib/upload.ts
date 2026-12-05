@@ -1,5 +1,7 @@
 // Browser only: sending an MP4 to the app, with upload progress.
 
+import { statusSentence } from "./request-error";
+
 /**
  * POSTs `file` as the raw body (XMLHttpRequest, not fetch, so large uploads can show
  * progress). `onProgress` gets the percent and the bytes sent so far.
@@ -24,7 +26,7 @@ export function uploadVideo(
     };
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) return resolve();
-      let message = `Upload failed (${xhr.status})`;
+      let message = statusSentence(xhr.status);
       try {
         message =
           (JSON.parse(xhr.responseText) as { error?: string }).error ?? message;

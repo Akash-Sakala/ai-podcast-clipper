@@ -9,7 +9,7 @@ over the clip's last END_CARD_SECONDS (4.5) inside the clip's one encode, rising
 place while the speaker keeps talking, and lifts the captions to just above it. Upload: /<job>/cards/
 clip_N.png, in the same batch as the footage (phases.footage_on_modal); a clip without its card
 renders exactly as before.
-Settings: the app's "Credit card at the end" switch (settings.END_CARD, .env END_CARD).
+Settings: the app's "Credit the episode at the end" switch (settings.END_CARD, .env END_CARD).
 """
 
 from __future__ import annotations

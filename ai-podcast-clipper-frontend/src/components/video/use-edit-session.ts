@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { toast } from "sonner";
+import { statusSentence } from "~/lib/request-error";
 import { jobsChanged } from "~/lib/job-sync";
 import {
   clipNumber,
@@ -127,7 +128,8 @@ async function send(url: string, init: RequestInit) {
   const body = (await response.json().catch(() => ({}))) as {
     error?: string;
   } & Record<string, unknown>;
-  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`);
+  if (!response.ok)
+    throw new Error(body.error ?? statusSentence(response.status));
   return body;
 }
 
@@ -182,7 +184,7 @@ export function useEditSession({
       .then(async (response) => {
         const body = (await response.json()) as EditData & { error?: string };
         if (!response.ok)
-          throw new Error(body.error ?? `HTTP ${response.status}`);
+          throw new Error(body.error ?? statusSentence(response.status));
         const draft = body.draft;
         const start =
           draft?.start != null && draft.end != null

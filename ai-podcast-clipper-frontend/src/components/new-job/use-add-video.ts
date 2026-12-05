@@ -1,6 +1,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { responseError } from "~/lib/request-error";
 import { fingerprintFile } from "~/lib/fingerprint";
 import { jobsChanged } from "~/lib/job-sync";
 import { uploadVideo } from "~/lib/upload";
@@ -185,12 +186,7 @@ export function useAddVideo(onCreated: () => Promise<void>) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ youtubeUrl: link }),
       });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(body.error ?? `Request failed (${response.status})`);
-      }
+      if (!response.ok) throw await responseError(response);
       setUrl("");
       toast.success("Video added", {
         description: "Clips will appear here when they're ready.",

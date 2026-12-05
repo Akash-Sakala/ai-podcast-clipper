@@ -275,20 +275,33 @@
   animation: clip-arrive 1.2s var(--motion-ease-exit) both;
 }
 
+/* Reduced motion drops movement only: nothing slides, grows, turns or loops, but colour
+   and opacity still fade, so a change still reads, and a clip that was just saved still
+   lights its amber ring (clip-arrive is a colour fade). The motion library does the same
+   for its animations (MotionProvider). */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .logo-bar,
-  .clip-arrive,
   .tally-pulse,
-  .shimmer,
-  .pop-in,
-  .icon-swap {
+  .shimmer {
     animation: none;
   }
   .shimmer {
     background-image: none;
   }
+  .pop-in,
+  .icon-swap {
+    animation-name: fade-in;
+  }
   * {
-    transition-duration: 0.01ms !important;
+    transition-property:
+      color, background-color, border-color, outline-color,
+      text-decoration-color, fill, stroke, opacity, box-shadow !important;
   }
 }
 

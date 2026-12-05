@@ -3,6 +3,7 @@
 import { Check, Copy, Loader2, RotateCw, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
+import { responseError, statusSentence } from "~/lib/request-error";
 import type { ClipDetail, ClipPost, Platform } from "~/lib/job-types";
 import { jobsChanged } from "~/lib/job-sync";
 import {
@@ -80,12 +81,7 @@ export function usePostDraft({
             body: JSON.stringify(change),
           },
         );
-        if (!response.ok) {
-          const body = (await response.json().catch(() => ({}))) as {
-            error?: string;
-          };
-          throw new Error(body.error ?? `HTTP ${response.status}`);
-        }
+        if (!response.ok) throw await responseError(response);
         failed.current = null;
         if (name === clipRef.current) {
           setState("saved");
@@ -450,7 +446,12 @@ function RewriteRow({
         error?: string;
       };
       if (!response.ok || !body.post)
-        throw new Error(body.error ?? `HTTP ${response.status}`);
+        throw new Error(
+          body.error ??
+            (response.ok
+              ? "No text came back. Try again."
+              : statusSentence(response.status)),
+        );
       api.replace(body.post);
       toast.success("New text written", {
         description: "Your credit line and posted marks stay.",

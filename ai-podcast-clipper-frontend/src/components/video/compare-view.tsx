@@ -1,10 +1,12 @@
 "use client";
 
-import { Layers, Loader2 } from "lucide-react";
+import { Layers, Loader2, TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { currentStage, plural } from "~/lib/format";
 import type { ClipDetail, ClipSet, Job } from "~/lib/job-types";
+import { postedOn } from "~/lib/post-text";
+import { responseError } from "~/lib/request-error";
 import { ClipCard } from "../clip-card";
 import { clipTitle } from "../clip-details";
 import {
@@ -158,6 +160,20 @@ export function CompareView({
       .map((clip) => ({ set: "previous" as const, clip })),
   ];
   const count = picks.length;
+  const deleted = newClips.length + job.clips.length - count;
+  // Previous clips marked as posted that would be deleted: the commit bar says so.
+  const postedGone = job.clips
+    .filter((clip) => !picked.has(pickKey("previous", clip)))
+    .map((clip) => previousDetails.get(clip))
+    .filter(
+      (d): d is ClipDetail => d !== undefined && postedOn(d.post).length > 0,
+    );
+  const commitLabel =
+    count === 0
+      ? "Tick the clips to keep"
+      : deleted === 0
+        ? `Keep all ${count}`
+        : `Keep ${count}, delete ${deleted}`;
 
   const confirm = async () => {
     setSending(true);
@@ -167,12 +183,7 @@ export function CompareView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ keep: picks }),
       });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(body.error ?? `Request failed (${response.status})`);
-      }
+      if (!response.ok) throw await responseError(response);
       await onStarted();
     } catch (error) {
       toast.error("Couldn't keep the clips", {
@@ -251,19 +262,6 @@ export function CompareView({
           >
             Keep the previous set
           </OutlineButton>
-          <button
-            type="button"
-            onClick={() => void confirm()}
-            disabled={count === 0 || sending}
-            className="bg-tally text-tally-ink hover:bg-tally/90 focus-visible:ring-tally focus-visible:ring-offset-background inline-flex h-11 items-center gap-1.5 rounded-md px-4 text-sm font-semibold whitespace-nowrap shadow-sm transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 sm:h-9"
-          >
-            {sending && <Loader2 className="size-4 animate-spin" />}
-            Keep {/* The number pops when a tick changes it. */}
-            <span key={count} className="pop-in tabular inline-block">
-              {count}
-            </span>{" "}
-            {count === 1 ? "clip" : "clips"}
-          </button>
         </div>
       </section>
 
@@ -288,6 +286,51 @@ export function CompareView({
           )}
         </div>
       </section>
+
+      {/* The choice stays in reach at the bottom of the window while you look through both
+          sets, and names what it deletes. Nothing on it moves. */}
+      <div
+        role="region"
+        aria-label="Confirm the clips to keep"
+        className="bg-card sticky bottom-3 z-30 flex flex-col gap-3 rounded-xl border p-3 shadow-lg shadow-black/10 sm:bottom-4 sm:flex-row sm:items-center sm:p-4 dark:shadow-black/40"
+      >
+        <p className="min-w-0 flex-1 text-sm leading-snug" aria-live="polite">
+          {postedGone.length > 0 ? (
+            <span className="flex gap-2">
+              <TriangleAlert
+                className="text-tally mt-0.5 size-4 shrink-0"
+                aria-hidden
+              />
+              <span>
+                <span className="font-semibold">
+                  {postedGone.length === 1
+                    ? `Previous #${postedGone[0]!.rank} is posted`
+                    : `Previous ${postedGone.map((d) => `#${d.rank}`).join(" and ")} are posted`}
+                </span>{" "}
+                and will be deleted here. The{" "}
+                {postedGone.length === 1 ? "post stays" : "posts stay"} up; the{" "}
+                {postedGone.length === 1 ? "file" : "files"} and post text on
+                this laptop go.
+              </span>
+            </span>
+          ) : (
+            <span className="text-muted-foreground">
+              {deleted === 0
+                ? "Every clip stays."
+                : `${plural(deleted, "clip")} you don't keep ${deleted === 1 ? "is" : "are"} deleted.`}
+            </span>
+          )}
+        </p>
+        <button
+          type="button"
+          onClick={() => void confirm()}
+          disabled={count === 0 || sending}
+          className="bg-tally text-tally-ink hover:bg-tally/90 focus-visible:ring-tally focus-visible:ring-offset-background tabular inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-4 text-sm font-semibold whitespace-nowrap shadow-sm transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 sm:h-9"
+        >
+          {sending && <Loader2 className="size-4 animate-spin" aria-hidden />}
+          {commitLabel}
+        </button>
+      </div>
     </div>
   );
 }
