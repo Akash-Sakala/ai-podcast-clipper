@@ -97,3 +97,34 @@ def test_post_text_reaches_the_clip_details():
     post = {"title": "T", "caption": "C", "hashtags": ["#a"]}
     details = pipeline.clip_details(["clip_0.mp4", "clip_1.mp4"], [dict(CHOSEN[0], post=post), dict(CHOSEN[1])])
     assert details[0]["post"] == post and details[1]["post"] is None
+
+
+def test_the_caption_opens_with_a_hook_that_fits_before_reels_more():
+    """Reels shows about 125 characters of a caption before "more": the prompt asks for the
+    hook first, within that, and gets each clip's opening line to build it from; the report
+    counts the captions whose first sentence fits."""
+    seen: list = []
+    chosen = [dict(CHOSEN[0], hook="The biggest mistake founders make is hiring too fast."), dict(CHOSEN[1])]
+    long_first = "word " * 30 + "end. Then the rest."
+    answer = [{"id": 0, "title": "t", "caption": "Hiring fast kills startups. Why slow wins. Agree?", "hashtags": []},
+              {"id": 1, "title": "t", "caption": long_first, "hashtags": []}]
+    report: dict = {}
+    moments.write_post_text(chosen, WORDS, object(), "m", None, generate=fake_generate(answer, seen),
+                            report=report, log=lambda *_: None)
+    system, user = seen[0]["system"], seen[0]["user"]
+    assert f"first {moments.POST_HOOK_MAX} characters" in system and "The hook, first" in system
+    assert "Opening line: The biggest mistake founders make is hiring too fast." in user
+    assert "Opening line" not in user.split("Clip 1")[1]                       # none known: no line
+    assert report["postText"]["hookFits"] == 1
+    assert moments.caption_hook("Hiring fast kills startups. Why slow wins.") == "Hiring fast kills startups."
+    assert moments.caption_hook("Can AI pick the next Jobs? Maybe not.") == "Can AI pick the next Jobs?"
+    assert moments.caption_hook("No full stop at all") == "No full stop at all"
+
+
+def test_the_hook_limit_matches_the_reels_fold_the_viewer_draws():
+    import pathlib
+    import re
+
+    ts = (pathlib.Path(__file__).resolve().parents[2] / "ai-podcast-clipper-frontend" / "src" / "lib"
+          / "post-text.ts").read_text(encoding="utf-8")
+    assert int(re.search(r"REELS_FOLD = (\d+)", ts).group(1)) == moments.POST_HOOK_MAX
