@@ -3,6 +3,7 @@
 import { Clapperboard, Loader2, Scissors } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { responseError } from "~/lib/request-error";
 import { jobsChanged } from "~/lib/job-sync";
 import { InlineConfirm } from "../ui/inline-confirm";
 
@@ -41,12 +42,7 @@ export function DraftsBar({
       const response = await fetch(`/api/jobs/${jobId}/edits`, {
         method: "DELETE",
       });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(body.error ?? `HTTP ${response.status}`);
-      }
+      if (!response.ok) throw await responseError(response);
       await jobsChanged(jobId);
       setAsking(false);
     } catch (error) {

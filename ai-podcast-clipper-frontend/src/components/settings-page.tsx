@@ -50,7 +50,7 @@ const NAMES: Record<Key, string> = {
   mostReplayed: "Viewer replays",
   replayWeight: "Viewer replays",
   sponsorBlock: "Skip sponsor reads",
-  endCard: "Credit card",
+  endCard: "Episode credit",
   clipEditor: "Clip editor",
 };
 
@@ -237,12 +237,12 @@ export function SettingsPage({
           />
         </Row>
         <Row
-          title="Credit card at the end"
+          title="Credit the episode at the end"
           description="The last 4.5 seconds of a YouTube video's clips credit the episode: thumbnail, channel, title and where the clip starts."
           status={statusFor("endCard")}
         >
           <Toggle
-            label="Credit card at the end"
+            label="Credit the episode at the end"
             checked={settings.endCard}
             onChange={(on) => update({ endCard: on })}
           />

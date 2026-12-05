@@ -1,6 +1,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import { responseError } from "~/lib/request-error";
 import { fingerprintFile } from "~/lib/fingerprint";
 import { displayTitle } from "~/lib/format";
 import { jobsChanged } from "~/lib/job-sync";
@@ -13,12 +14,7 @@ type ActionJob = Pick<Job, "id" | "title"> &
 
 async function request(url: string, method: "POST" | "DELETE") {
   const response = await fetch(url, { method });
-  if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as {
-      error?: string;
-    };
-    throw new Error(body.error ?? `Request failed (${response.status})`);
-  }
+  if (!response.ok) throw await responseError(response);
 }
 
 /**

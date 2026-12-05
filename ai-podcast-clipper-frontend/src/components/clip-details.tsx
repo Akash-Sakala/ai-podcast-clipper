@@ -89,6 +89,15 @@ export function ScoreDetails({
   const viewers = Math.round(weight * 100);
   return (
     <div className="space-y-3">
+      {detail.score != null && (
+        <p className="text-sm">
+          Score{" "}
+          <span className="tabular font-semibold">
+            {Math.round(detail.score)}
+          </span>
+          <span className="text-muted-foreground"> out of 100</span>
+        </p>
+      )}
       <dl className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1.5 text-sm">
         {SCORE_LABELS.map(({ key, label }) => (
           <ScoreRow key={key} label={label} value={scores[key] ?? 0} />

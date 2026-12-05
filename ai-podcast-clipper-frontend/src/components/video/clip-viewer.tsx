@@ -14,7 +14,13 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { AnimatePresence, m, useAnimate, useReducedMotion } from "motion/react";
+import {
+  AnimatePresence,
+  m,
+  useAnimate,
+  usePresence,
+  useReducedMotion,
+} from "motion/react";
 import {
   createContext,
   useCallback,
@@ -248,14 +254,21 @@ function isTyping(target: EventTarget | null) {
   return target instanceof HTMLElement && target.isContentEditable;
 }
 
+/** The card of a clip on the page, the place the viewer opens from and closes into. */
+function cardOf(list: ViewerList, clip: string) {
+  return document.querySelector<HTMLElement>(
+    `#${list === "new" ? "new-" : ""}${clip.replace(/\.mp4$/, "")} button[aria-label^="Play clip"]`,
+  );
+}
+
 /**
  * One clip at full height, with its score, post text and actions beside it (below it
  * on a phone, in a sheet you open). Up and Down (or J and K, or a vertical swipe on a
  * phone) move through the set; Space plays and pauses, M mutes, F (or a double-click)
  * shows the clip alone full screen (Details tab only), Escape leaves full screen, then
- * closes (none of them
- * while typing in a text field, except Escape). Focus stays inside until it
- * closes, then goes back to the card.
+ * closes (none of them while typing in a text field, except Escape). It opens by
+ * growing out of its card and closes by shrinking back into the card of the clip shown
+ * last. Focus stays inside until it closes, then goes back to that card.
  */
 function ClipViewer({
   jobId,
@@ -298,24 +311,58 @@ function ClipViewer({
   const rank = detail?.rank ?? index + 1;
   const title = clipTitle(detail, rank);
   const score = detail?.score != null ? Math.round(detail.score) : null;
-  const length =
+  const seconds =
     detail?.start != null && detail?.end != null
-      ? clipLength(detail.end - detail.start)
+      ? Math.max(0, detail.end - detail.start)
       : null;
+  const length = seconds != null ? clipLength(seconds) : null;
   const media = (name: string, version: string, extra = "") =>
     `/api/media/${jobId}/${name}?${list === "new" ? "set=new&" : ""}${extra}v=${encodeURIComponent(version)}`;
+  const posterOf = (c: ViewerClip) =>
+    media(c.name, c.version).replace(/\.mp4\?/, ".jpg?");
   const src = media(clip.name, clip.version);
+  const poster = posterOf(clip);
   const download = `/api/media/${jobId}/${clip.name}?${list === "new" ? "set=new&" : ""}download`;
 
   const dialog = useRef<HTMLDivElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [stage, animateStage] = useAnimate<HTMLDivElement>();
   const reduce = useReducedMotion();
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(startMuted);
-  const [time, setTime] = useState(0);
-  const [total, setTotal] = useState(0);
+  // The position and length belong to one clip: right after a change the next clip shows
+  // 0:00 and its own length (from its start and end until the file's length is known).
+  const [timing, setTiming] = useState({ clip: clip.name, time: 0, total: 0 });
+  const own = timing.clip === clip.name;
+  const time = own ? timing.time : 0;
+  const total = (own && timing.total) || (seconds ?? 0);
+  // Under the video, the poster of the clip shown last stays until the next one's poster
+  // is ready, so moving between clips never shows a black frame.
+  const [heldPoster, setHeldPoster] = useState(poster);
+  useEffect(() => {
+    let live = true;
+    const image = new Image();
+    image.src = poster;
+    const show = () => {
+      if (live) setHeldPoster(poster);
+    };
+    image.decode().then(show, show);
+    return () => {
+      live = false;
+    };
+  }, [poster]);
+  // The posters on either side load ahead, so Up and Down find theirs ready.
+  const previous = clips[index - 1];
+  const previousPoster = previous ? posterOf(previous) : null;
+  const nextPoster = next ? posterOf(next) : null;
+  useEffect(() => {
+    for (const url of [previousPoster, nextPoster]) {
+      if (!url) continue;
+      const image = new Image();
+      image.src = url;
+      void image.decode().catch(() => undefined);
+    }
+  }, [previousPoster, nextPoster]);
   const [sheet, setSheet] = useState(false);
   const canEdit = !!edit && editTab;
   const tab = canEdit ? chosenTab : "details";
@@ -360,13 +407,20 @@ function ClipViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Focus moves in, the page behind stops scrolling.
+  // Focus moves to the viewer itself (screen readers hear its name; no focus ring lands
+  // on a button), the page behind stops scrolling. Its scrollbar goes, so the page is
+  // padded by the scrollbar's width: the cards stay exactly where they are, and the clip
+  // closes into the right place.
   useEffect(() => {
-    closeButton.current?.focus();
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    dialog.current?.focus({ preventScroll: true });
+    const body = document.body;
+    const { overflow, paddingRight } = body.style;
+    const scrollbar = window.innerWidth - document.documentElement.clientWidth;
+    body.style.overflow = "hidden";
+    if (scrollbar > 0) body.style.paddingRight = `${scrollbar}px`;
     return () => {
-      document.body.style.overflow = overflow;
+      body.style.overflow = overflow;
+      body.style.paddingRight = paddingRight;
     };
   }, []);
 
@@ -375,7 +429,6 @@ function ClipViewer({
   useEffect(() => {
     const v = video.current;
     if (!v) return;
-    setTime(0);
     v.muted = muted;
     v.play().catch(() => {
       v.muted = true;
@@ -429,6 +482,69 @@ function ClipViewer({
       return !was;
     });
   }, []);
+
+  // Closing (Close, Escape, Back): the clip shrinks back into its card on the page while
+  // the rest fades, the reverse of opening. The page scrolls the card into view first,
+  // unseen behind the viewer. Full screen, the editor's player, a card not on the page
+  // or reduced motion: the viewer just fades.
+  const [present, safeToRemove] = usePresence();
+  const leaving = useLatest({ list, clip: clip.name, full, player, reduce });
+  useEffect(() => {
+    if (present) return;
+    const root = dialog.current;
+    const el = stage.current;
+    const k = leaving.current;
+    const done = () => safeToRemove?.();
+    if (video.current) video.current.muted = true;
+    if (!root) return done();
+    const card = cardOf(k.list, k.clip);
+    if (
+      !el ||
+      !card ||
+      k.player ||
+      k.reduce ||
+      k.full ||
+      document.fullscreenElement
+    ) {
+      animateStage(
+        root,
+        { opacity: 0 },
+        { duration: duration.exit, ease: ease.exit },
+      ).then(done, done);
+      return;
+    }
+    card.scrollIntoView({ block: "nearest" });
+    const to = card.getBoundingClientRect();
+    const from = el.getBoundingClientRect();
+    if (!from.width || !to.width) {
+      done();
+      return;
+    }
+    const chrome = root.querySelectorAll<HTMLElement>("[data-chrome]");
+    void Promise.all([
+      animateStage(
+        el,
+        {
+          x: to.left - from.left,
+          y: to.top - from.top,
+          scale: to.width / from.width,
+        },
+        { duration: duration.enter, ease: ease.move },
+      ),
+      animateStage(
+        root,
+        { backgroundColor: "rgba(0, 0, 0, 0)" },
+        { duration: duration.exit, delay: duration.press, ease: ease.exit },
+      ),
+      ...Array.from(chrome, (part) =>
+        animateStage(
+          part,
+          { opacity: 0 },
+          { duration: duration.press, ease: ease.exit },
+        ),
+      ),
+    ]).then(done, done);
+  }, [present, safeToRemove, leaving, stage, animateStage]);
 
   // Keyboard: move, play, mute, close; Tab stays inside the viewer.
   // In the Edit tab with the player: Space plays it, the arrows seek (Shift: 1 s), I and O
@@ -515,7 +631,11 @@ function ClipViewer({
         const first = items[0];
         const last = items[items.length - 1];
         if (!first || !last) return;
-        if (event.shiftKey && document.activeElement === first) {
+        if (document.activeElement === dialog.current) {
+          // Focus is on the viewer itself (as it opens): Tab goes in, not out.
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        } else if (event.shiftKey && document.activeElement === first) {
           event.preventDefault();
           last.focus();
         } else if (!event.shiftKey && document.activeElement === last) {
@@ -634,21 +754,20 @@ function ClipViewer({
       role="dialog"
       aria-modal="true"
       aria-label={`Clip ${rank} of ${clips.length}: ${title}`}
+      tabIndex={-1}
       initial={{ opacity: 0 }}
       animate={{
         opacity: 1,
         transition: { duration: duration.enter, ease: ease.enter },
       }}
-      exit={{
-        opacity: 0,
-        transition: { duration: duration.exit, ease: ease.exit },
-      }}
-      // Always dark, whatever the theme: a screening room for the clip.
-      className="dark text-foreground fixed inset-0 z-50 bg-black"
+      // Always dark, whatever the theme: a screening room for the clip. Closing is the
+      // exit effect above (no exit here).
+      className="dark text-foreground fixed inset-0 z-50 bg-black outline-none"
     >
       {/* Top bar: where you are, previous and next, close. Where the clip reaches the top
           (a wide window, full screen), the bar sits over the empty sides, so it has no shade. */}
       <div
+        data-chrome
         className={cn(
           "absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/80 to-transparent p-3 sm:p-4",
           full ? "sm:bg-none" : !editing && "xl:bg-none",
@@ -677,7 +796,6 @@ function ClipViewer({
             <ChevronDown className="size-5" aria-hidden />
           </button>
           <button
-            ref={closeButton}
             type="button"
             aria-label="Close"
             onClick={leave}
@@ -722,19 +840,40 @@ function ClipViewer({
               !full && "sm:rounded-xl",
             )}
           >
+            {/* eslint-disable-next-line @next/next/no-img-element -- local API image */}
+            <img
+              src={heldPoster}
+              alt=""
+              aria-hidden
+              className="absolute inset-0 size-full object-contain"
+            />
             <video
               key={clip.name}
               ref={video}
               src={src}
-              poster={src.replace(/\.mp4\?/, ".jpg?")}
+              poster={poster}
               playsInline
               preload="auto"
               aria-label={title}
               onPlay={() => setPlaying(true)}
               onPause={() => setPlaying(false)}
               onEnded={() => setPlaying(false)}
-              onLoadedMetadata={(e) => setTotal(e.currentTarget.duration)}
-              onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+              onLoadedMetadata={(e) => {
+                const length = e.currentTarget.duration;
+                setTiming((t) => ({
+                  clip: clip.name,
+                  time: t.clip === clip.name ? t.time : 0,
+                  total: Number.isFinite(length) ? length : 0,
+                }));
+              }}
+              onTimeUpdate={(e) => {
+                const now = e.currentTarget.currentTime;
+                setTiming((t) => ({
+                  clip: clip.name,
+                  time: now,
+                  total: t.clip === clip.name ? t.total : 0,
+                }));
+              }}
               onDoubleClick={canFull ? toggleFull : undefined}
               onPointerDown={(e) => {
                 touch.current = { y: e.clientY, x: e.clientX };
@@ -751,7 +890,7 @@ function ClipViewer({
                 }
                 if (Math.abs(dy) < 12) toggle();
               }}
-              className="size-full touch-none object-contain"
+              className="relative size-full touch-none object-contain"
             />
             {editing && session.data && session.data.downloads && (
               <p className="absolute inset-x-3 top-16 z-10 rounded-lg bg-black/75 px-3 py-2 text-sm leading-snug text-white sm:top-3">
@@ -762,6 +901,7 @@ function ClipViewer({
             )}
             {!playing && (
               <button
+                data-chrome
                 type="button"
                 aria-label="Play"
                 onClick={toggle}
@@ -772,6 +912,7 @@ function ClipViewer({
             )}
             {/* Player controls along the bottom of the clip. */}
             <div
+              data-chrome
               className={cn(
                 "absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 bg-gradient-to-t from-black/80 to-transparent px-2 pt-8 pb-2 text-white",
                 !full && "max-sm:pb-24",
@@ -839,6 +980,7 @@ function ClipViewer({
 
         {/* Wide screens: the details beside the clip. */}
         <aside
+          data-chrome
           className={cn(
             "bg-card hidden max-h-full w-80 shrink-0 overflow-y-auto rounded-xl border p-5",
             !full && "sm:block",
@@ -850,6 +992,7 @@ function ClipViewer({
 
       {/* Phones: the title and a Details sheet over the bottom of the clip. */}
       <div
+        data-chrome
         className={cn(
           "absolute inset-x-0 bottom-0 z-20 sm:hidden",
           full && "hidden",

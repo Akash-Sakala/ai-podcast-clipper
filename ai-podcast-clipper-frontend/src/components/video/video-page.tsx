@@ -15,6 +15,7 @@ import { AnimatePresence, m } from "motion/react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { responseError } from "~/lib/request-error";
 import {
   currentStage,
   displayTitle,
@@ -304,12 +305,7 @@ export function VideoPage({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
-        if (!response.ok) {
-          const body = (await response.json().catch(() => ({}))) as {
-            error?: string;
-          };
-          throw new Error(body.error ?? `Request failed (${response.status})`);
-        }
+        if (!response.ok) throw await responseError(response);
         await jobsChanged(job.id);
         return true;
       } catch (error) {
