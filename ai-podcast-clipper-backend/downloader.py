@@ -208,33 +208,60 @@ def pinned_format(audio_format: str | None) -> str:
             f"bv*[ext=mp4][height<=1080]+{audio_format}/" + FORMAT)
 
 
+# How long to wait before asking YouTube once more after "confirm you're not a bot": such a
+# refusal often clears within minutes (a run on 2026-12-05 was refused one second after the
+# audio's request, and the same video downloaded 11 min later).
+BLOCKED_WAIT_S = 60.0
+
+
 def download(url: str, out_dir: pathlib.Path, *, attempts: int = 3, ffmpeg_location: str | None = None,
              cookies_browser: str | None = None, on_progress: Callable[[float], None] | None = None,
              on_retry: Callable[[int, int, Exception], None] | None = None,
+             on_blocked: Callable[[float, Exception], None] | None = None,
              sleep: Callable[[float], None] = time.sleep, ipv4: bool = True,
-             cookies_file: str | None = None, audio_format: str | None = None) -> dict:
+             cookies_file: str | None = None, audio_format: str | None = None,
+             info: dict | None = None, blocked_wait: float = BLOCKED_WAIT_S) -> dict:
     """Download `url` to <out_dir>/input.mp4 and return yt-dlp's info dict. A failed
     attempt's partial file stays, so the next attempt (or the next run) resumes it.
-    audio_format: the format id of the audio downloaded for transcription (pinned_format)."""
+    audio_format: the format id of the audio downloaded for transcription (pinned_format).
+    info: yt-dlp's info from the audio download moments ago: the first attempt downloads
+    from it without asking YouTube about the video again (that second request is the one
+    YouTube refused with "confirm you're not a bot"); a retry asks again for fresh URLs.
+    A refusal waits `blocked_wait` seconds (on_blocked is told) and asks once more; a
+    second refusal is raised."""
     import yt_dlp
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    reuse, failures, waited = info, 0, False
     info = None
-    for attempt in range(1, attempts + 1):
+    while True:
         options = ydl_options(out_dir, ffmpeg_location=ffmpeg_location, cookies_browser=cookies_browser,
                               hook=Progress(on_progress), ipv4=ipv4, cookies_file=cookies_file)
         options["format"] = pinned_format(audio_format)
         try:
             with yt_dlp.YoutubeDL(options) as ydl:
-                info = ydl.extract_info(url, download=True)
+                if reuse is not None:
+                    info = ydl.process_ie_result(ydl.sanitize_info(dict(reuse), remove_private_keys=True),
+                                                 download=True)
+                else:
+                    info = ydl.extract_info(url, download=True)
             break
         except yt_dlp.utils.DownloadError as exc:
-            if attempt == attempts or is_blocked(str(exc)):
-                raise  # a block will not clear in a few seconds
-            # A new attempt gets fresh stream URLs and resumes the partial file.
+            reuse = None              # a new attempt gets fresh stream URLs and resumes the partial file
+            if is_blocked(str(exc)):
+                if waited or blocked_wait <= 0:
+                    raise             # refused twice: it will not clear in a few seconds
+                waited = True
+                if on_blocked:
+                    on_blocked(blocked_wait, exc)
+                sleep(blocked_wait)
+                continue
+            failures += 1
+            if failures >= attempts:
+                raise
             if on_retry:
-                on_retry(attempt, attempts, exc)
-            sleep(10 * attempt)
+                on_retry(failures, attempts, exc)
+            sleep(10 * failures)
 
     if not (out_dir / "input.mp4").exists():
         raise RuntimeError("YouTube download finished but input.mp4 was not created")

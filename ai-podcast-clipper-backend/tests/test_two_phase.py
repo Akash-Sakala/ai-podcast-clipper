@@ -218,7 +218,7 @@ class World:
             folder = youtube.download_folder(job) / "audio-download"
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "audio.m4a").write_bytes(b"aac")
-            return folder / "audio.m4a", "140"
+            return folder / "audio.m4a", "140", {"id": "x", "title": "A talk"}
 
         def extract(source, out_dir):
             world.events.append(f"extract from {source.name}")
@@ -256,7 +256,7 @@ class World:
         world = self
         pause = threading.Event()                          # a real wait: World turns time.sleep off
 
-        def download(job, on_progress=None, audio_format=None, update_status=True):
+        def download(job, on_progress=None, audio_format=None, update_status=True, info=None):
             world.events.append(f"video download (audio {audio_format})")
             world.audio_format = audio_format
             for _ in range(5000 if until_stopped else 0):
@@ -411,7 +411,7 @@ def test_progress_moves_to_downloading_as_soon_as_the_ranking_returns(tmp_path, 
     inner = world.video_download()
     shown = threading.Event()                              # "downloading" reached the strip
 
-    def slow_download(job, on_progress=None, audio_format=None, update_status=True):
+    def slow_download(job, on_progress=None, audio_format=None, update_status=True, info=None):
         world.events.append(f"video download (audio {audio_format})")
         for step in range(100_000):
             if "transcribe_and_rank returned" in world.events:
@@ -453,8 +453,9 @@ def test_the_video_download_starts_while_the_audio_uploads(tmp_path, monkeypatch
     release = threading.Event()                            # the download ends only once the audio is up
     seen = {}
 
-    def download(job, on_progress=None, audio_format=None, update_status=True):
+    def download(job, on_progress=None, audio_format=None, update_status=True, info=None):
         world.events.append(f"video download (audio {audio_format})")
+        seen["info"] = info               # the audio download's: YouTube is not asked about the video again
         on_progress(0.4)
         world.events.append("video at 40%")
         assert release.wait(10), "the audio upload never ran while the video downloaded"
@@ -482,6 +483,7 @@ def test_the_video_download_starts_while_the_audio_uploads(tmp_path, monkeypatch
     events = world.events
     assert events.index("video download (audio 140)") < events.index("audio uploaded") < events.index("video ready")
     assert seen["progress"]["stage"] == "audio" and seen["progress"]["download"] == 0.4
+    assert seen["info"] == {"id": "x", "title": "A talk"}
     data = read(job_dir)
     assert data["status"] == "done" and data["clips"] == ["clip_0.mp4", "clip_1.mp4"]
     assert {"audio", "download", "downloadWait"} <= set(data["timings"])
@@ -495,7 +497,7 @@ def test_cloud_time_leaves_out_the_wait_for_the_video_download(tmp_path, monkeyp
     inner = world.video_download()
     held = threading.Event()                               # a real wait: World turns time.sleep off
 
-    def late_download(job, on_progress=None, audio_format=None, update_status=True):
+    def late_download(job, on_progress=None, audio_format=None, update_status=True, info=None):
         for _ in range(100_000):
             if "transcribe_and_rank returned" in world.events:
                 break
@@ -1134,6 +1136,27 @@ def test_the_audio_alone_is_the_stream_the_video_will_merge_in(web, tmp_path, mo
     assert got["title"] == "A talk" and fractions and not list((tmp_path / "audio").glob("*.part"))
     assert downloader.pinned_format("140").startswith("bv*[vcodec^=avc1][height<=1080]+140/")
     assert downloader.pinned_format(None) == downloader.FORMAT
+
+
+def test_the_video_downloads_from_the_info_it_is_given_with_the_real_yt_dlp(web, tmp_path, monkeypatch):
+    """downloader.download(info=...) as the run uses it: yt-dlp downloads from the info the
+    audio download extracted, and YouTube's page is not asked for again."""
+    yt_dlp = pytest.importorskip("yt_dlp")
+    root, base = web
+    (root / "f18").write_bytes(b"18" * 1000)
+    info = youtube_formats(base, False)
+    info["formats"] = [f for f in info["formats"] if f["format_id"] == "18"]   # no merge: no FFmpeg needed
+    with yt_dlp.YoutubeDL({"quiet": True, "simulate": True}) as ydl:
+        extracted = ydl.process_ie_result(json.loads(json.dumps(info)), download=False)
+
+    def asked(self, url, download=False):
+        raise AssertionError("YouTube was asked about the video again")
+
+    monkeypatch.setattr(yt_dlp.YoutubeDL, "extract_info", asked)
+    options = downloader.ydl_options
+    monkeypatch.setattr(downloader, "ydl_options", lambda *a, **k: {**options(*a, **k), "postprocessors": []})
+    got = downloader.download(f"{base}/watch", tmp_path / "v", ipv4=False, info=extracted)
+    assert got["format_id"] == "18" and (tmp_path / "v" / "input.mp4").read_bytes() == b"18" * 1000
 
 
 def test_no_separate_audio_means_no_audio_first(web, tmp_path, monkeypatch):

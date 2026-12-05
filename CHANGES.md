@@ -14,6 +14,7 @@ Forked from [Andreaswt/ai-podcast-clipper-saas](https://github.com/Andreaswt/ai-
 - `runner.py` (a CLI too) with modules for the job store, YouTube, transfers, phases, cutting, cleanup and the run ledger: downloads with yt-dlp, uploads to the volume, calls the two functions, saves each clip as it renders, and cleans up.
 - A file-based job store (`job.json`, locked atomic writes) that detects dead runners, so a job never hangs as "processing".
 - Nothing stays on Modal after a run. The video is kept on the laptop (`%LOCALAPPDATA%\ai-podcast-clipper\videos`) for 7 days after its last use, 10 GB cap, so a re-rank needs no new download.
+- One YouTube lookup per run: the video downloads from what the audio download learned about it. A "confirm you're not a bot" refusal is asked again once, a minute later, before the run fails.
 - yt-dlp kept current (`ytdlp_update.py`): upgraded with pip before a YouTube run once a day, sooner after YouTube changes its player; a download that couldn't fully read the player gets a note on the video page.
 
 **Transcription and ranking**

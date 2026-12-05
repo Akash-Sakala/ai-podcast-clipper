@@ -330,8 +330,8 @@ export function failureSentence(job: Job) {
   if (job.cancelledAt)
     return "You cancelled this video. Try again to pick up where it stopped.";
   const error = (job.error ?? "").toLowerCase();
-  if (error.includes("sign in") || error.includes("bot"))
-    return "YouTube asked to confirm you're not a bot. Set YTDLP_COOKIES_FILE (or YTDLP_COOKIES_FROM_BROWSER=firefox) in .env and try again.";
+  if (error.includes("sign in") || error.includes("not a bot"))
+    return "YouTube asked twice, a minute apart, to confirm this computer isn't a bot. It usually clears within minutes: try again then. If it keeps happening, set up YouTube cookies (YTDLP_COOKIES_FILE in the backend .env).";
   if (error.includes("python not found"))
     return "The backend Python environment wasn't found. Create the backend .venv or set RUNNER_PYTHON in .env.";
   if (error.includes("modal deploy"))

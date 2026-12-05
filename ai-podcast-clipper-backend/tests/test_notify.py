@@ -68,6 +68,12 @@ def test_bodies_say_what_happened():
     stale = {"title": "Ep", "status": "failed", "mode": "rerank", "error": "The runner stopped unexpectedly - x"}
     assert notify.finished_heading(stale) == "A re-rank failed"
     assert notify.finished_body(stale) == "Ep. The run stopped unexpectedly."
+    refused = {"title": "Ep", "status": "failed", "failedStage": "downloading",
+               "error": "DownloadError: ERROR: [youtube] x: Sign in to confirm you’re not a bot."}
+    assert notify.finished_body(refused) == "Ep. YouTube asked to confirm this computer isn't a bot. " \
+        "Try again in a few minutes."
+    both = {"title": "Ep", "status": "failed", "failedStage": "rendering", "error": "both clips failed"}
+    assert notify.finished_body(both) == "Ep. Rendering the clips failed."    # "bot" inside a word is not it
     kept = {"title": "Ep", "status": "done", "clips": ["a"] * 5, "runs": [{"mode": "rerank", "status": "no-clips"}],
             "timings": {"total": 99}}
     assert notify.finished_body(kept) == "Ep. Your previous clips are kept."
