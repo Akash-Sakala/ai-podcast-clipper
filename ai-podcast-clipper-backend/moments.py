@@ -1362,6 +1362,7 @@ def _finish(run: _Ranking, chosen: list[dict]) -> None:
 
 POST_TITLE_MAX = 100          # YouTube's title limit
 POST_CAPTION_MAX = 300        # one to three short sentences
+POST_HOOK_MAX = 125           # Reels folds a caption to "more" here (the frontend's REELS_FOLD)
 POST_HASHTAGS_MIN, POST_HASHTAGS_MAX = 3, 5
 POST_CLIP_CHARS = 2500        # transcript sent per clip (about 2 minutes of speech)
 POST_TEXT_TIME_LIMIT_S = _env_float("POST_TEXT_TIME_LIMIT_SECONDS", 60.0)
@@ -1426,12 +1427,21 @@ def clean_post(raw: dict) -> dict | None:
     return {"title": title, "caption": caption, "hashtags": tags[:POST_HASHTAGS_MAX]}
 
 
+def caption_hook(caption: str) -> str:
+    """The caption's first sentence: what a Reel shows before "more" when it fits in
+    POST_HOOK_MAX characters."""
+    return re.split(r"(?<=[.!?…])\s", caption.strip(), maxsplit=1)[0]
+
+
 def post_text_listing(chosen: list[dict], lines: list[dict]) -> str:
     blocks = []
     for i, m in enumerate(chosen):
         text = text_between(lines, float(m["start"]), float(m["end"]))[:POST_CLIP_CHARS]
+        opening = _one_line(m.get("hook"))
         blocks.append(f"Clip {i}\nWorking title: {_one_line(m.get('title'))}\n"
-                      f"About: {_one_line(m.get('reason'))}\nTranscript: {text}")
+                      f"About: {_one_line(m.get('reason'))}\n"
+                      + (f"Opening line: {opening}\n" if opening else "")
+                      + f"Transcript: {text}")
     return "\n\n".join(blocks)
 
 
@@ -1454,7 +1464,8 @@ def write_post_text(chosen: list[dict], words: list[dict], client, model: str, c
         return 0
     lines = build_lines(words)
     system = _load_prompt("post_text.md", title_max=POST_TITLE_MAX, caption_max=POST_CAPTION_MAX,
-                          hashtags_min=POST_HASHTAGS_MIN, hashtags_max=POST_HASHTAGS_MAX)
+                          hook_max=POST_HOOK_MAX, hashtags_min=POST_HASHTAGS_MIN,
+                          hashtags_max=POST_HASHTAGS_MAX)
     video = {k: (context or {}).get(k) for k in ("title", "channel")}
     user = format_context(video) + "Clips\n\n" + post_text_listing(chosen, lines)
     sub: dict = {"_deadline": time.monotonic() + POST_TEXT_TIME_LIMIT_S if POST_TEXT_TIME_LIMIT_S else None}
@@ -1480,6 +1491,10 @@ def write_post_text(chosen: list[dict], words: list[dict], client, model: str, c
         report["calls"] = calls + int(sub.get("calls") or 0)
         report.setdefault("usage", []).extend(sub.get("usage") or [])
         report.setdefault("errors", []).extend(f"post text: {e}" for e in sub.get("errors") or [])
+    # How many captions open with a hook a Reel shows whole, before "more".
+    info["hookFits"] = sum(1 for m in chosen if "post" in m and m["post"]["caption"]
+                           and len(caption_hook(m["post"]["caption"])) <= POST_HOOK_MAX)
     info.update(seconds=round(time.monotonic() - started, 1), model=sub.get("modelUsed"))
-    log(f"Post text written for {info['written']} of {len(chosen)} clip(s) in {info['seconds']}s")
+    log(f"Post text written for {info['written']} of {len(chosen)} clip(s) in {info['seconds']}s; "
+        f"{info['hookFits']} open with a hook that fits before Reels' \"more\"")
     return info["written"]
